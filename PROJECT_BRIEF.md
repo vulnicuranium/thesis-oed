@@ -68,6 +68,32 @@ Three pieces:
 3. **Safer designs.** Designs that keep some cells on a grid as insurance, or that are good under
    several plausible models instead of one. How much efficiency does the insurance cost?
 
+**The logic in one paragraph.** The criteria are computed from Round 1 data only, before any Round 2
+cell is tested. They produce a forecast: "optimal design is safe here" or "it is not". Round 2 is then the
+answer key. The claim I want to support is: on Round 1 data the cycling study fails the criteria (forecast:
+do not use optimal design) and the storage study passes them (forecast: go ahead), and both forecasts agree
+with what actually happened in Round 2.
+
+**What this does and does not prove.** Two cases, one success and one failure, cannot prove a criterion.
+Any rule can be tuned to separate two points, and I already know the outcomes. So the Munich data show the
+criteria are *consistent* with what happened; the real test is to fix the criteria and thresholds first and
+then apply them to other public aging datasets I have not looked at (Severson/MATR and Sandia), treating an
+early part of each as "Round 1".
+
+**Why it matters beyond this one paper.**
+
+- *For battery testing:* an aging campaign costs hundreds of test channels for a year or more. A check that
+  takes minutes on pilot data and says "optimal design is safe" or "stay with a grid" prevents a wasted
+  campaign. The Munich authors ask for exactly this checklist and leave it as future work.
+- *For optimal design in general:* the theory assumes the model is right. In practice the model is always
+  somewhat wrong, and the optimal design is the one that is hurt most, because it concentrates the data
+  where the model is trusted most. The thesis turns "check your assumptions" into numbers that can be
+  computed before the experiment, and shows what insurance (keeping some cells on a grid) costs.
+- *For reporting uncertainty:* many applied papers compare designs or methods using error bars from a
+  handful of replicates. If those error bars cover the truth 50-80% of the time instead of 95%, some
+  published "significant" differences are not. The simulation study says which methods can be trusted at
+  these sample sizes.
+
 ## 4. Where it stands today
 
 - **Warning signs:** first results are encouraging. On Round 1 data alone, the cycling target parameter is
