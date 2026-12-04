@@ -1,0 +1,134 @@
+# Project brief: can we tell in advance when optimal experimental design (OED) will fail?
+
+## 1. The setting
+
+**The physical problem.** A lithium-ion battery slowly loses capacity. How fast depends on how it is
+treated: how hot it is, how full it is kept, how fast it is charged and discharged. Companies need a formula that predicts this loss, so they can promise a 10-year warranty without waiting 10 years.
+
+**The experiment.** To get the formula we run an aging test:
+
+- take a few hundred identical cells;
+- put each one under a fixed condition (for example 45 °C and 80% charged) and leave it there for months;
+- every few weeks, measure how much capacity each cell has left.
+
+So the data are: one curve of "capacity vs time" per cell, and a few numbers describing the condition that cell was kept at.
+
+**The model.** A small nonlinear regression. For storage aging it has 3 parameters:
+
+    capacity lost = A * exp(-a * (1/T - 1/T_ref)) * (charge level)^b * (time)^c
+
+`a` says how much temperature matters, `b` how much charge level matters, `c` how the loss grows in time.
+Fit by least squares. The cycling version has the same shape with 6 parameters.
+
+**The design question.** Each cell occupies an expensive test channel for a year. With, say, 30 cells,
+*which conditions should we test?* Two ways to choose:
+
+- **Grid:** spread the cells evenly over temperature and charge level. No model needed.
+- **Optimal design:** take a first guess of the parameters, compute the Fisher information of each candidate
+  condition, and put the cells where they shrink the variance of the parameter you care about the most.
+  This is standard optimal experimental design (minimize an entry of the inverse Fisher information matrix).
+
+Optimal design sounds strictly better. The catch: it trusts the model. It often sends all the cells to a
+few extreme conditions, and if the formula is wrong there, the experiment is wasted.
+
+## 2. The study my thesis is built on
+
+A battery group in Munich tested this on real cells and published the data (279 cells, 2024-2026).
+
+- **Round 1:** test cells on a grid. Fit the model. Get first parameter estimates.
+- **Round 2:** split the new cells in two halves. One half goes on a grid again. The other half goes
+  where the optimal-design calculation says.
+- **Compare:** which half gave the smaller error bar on the targeted parameter?
+
+They did this twice, for two kinds of aging:
+
+| Kind of aging | What the cells do | Result of using optimal design |
+| --- | --- | --- |
+| Storage | sit on a shelf | Worked. Error bar on the target parameter 28% smaller than the grid. |
+| Cycling | charged and discharged repeatedly | Failed. Error bar about 18 times larger than the grid. |
+
+The authors say the cycling model was probably not good enough, but they give no way to know this
+*before* spending a year of testing. They explicitly leave "a checklist of when optimal design is safe"
+as future work.
+
+## 3. What my thesis does
+
+One question: **using only Round 1 data, could we have predicted that optimal design would work for
+storage and fail for cycling?**
+
+Three pieces:
+
+1. **Warning signs.** Three checks computed from Round 1 only:
+   - Is the target parameter actually identifiable? (eigenvalues of the Fisher information)
+   - Does the model fit, and are the proposed new test conditions far from anything tested so far?
+   - Is the noise roughly normal with constant variance, as the theory assumes?
+2. **Error bars.** The whole comparison rests on error bars computed from about 3 cells per condition.
+   I simulate data where I know the truth and check how often each method's 95% interval really
+   contains it.
+3. **Safer designs.** Designs that keep some cells on a grid as insurance, or that are good under
+   several plausible models instead of one. How much efficiency does the insurance cost?
+
+## 4. Where it stands today
+
+- **Warning signs:** first results are encouraging. On Round 1 data alone, the cycling target parameter is
+  essentially not identifiable (99.8% of its variance lies along the single worst-determined direction) and
+  the cycling noise is far from normal. Neither problem shows up for storage. So two of the three checks
+  separate the success from the failure. The third (model fit) is bad in both cases, so it does not
+  separate them.
+- **Error bars:** with 3 cells per condition, the usual Fisher-information intervals contain the truth about
+  50% of the time instead of 95%. The bootstrap the authors used: about 82%. A random-effects model: about
+  92%, but only if the model is correct.
+- **Safer designs:** code written, not yet run.
+- **Reproducing their published tables:** partly matches, partly does not. Still investigating.
+
+## 5. Where help is needed
+
+Each item is a general question first, then my situation.
+
+1. **Confidence intervals with few clusters.**
+   *Nonlinear regression, repeated measurements on about 30 units, 3 units per condition, model possibly
+   wrong. Which interval method would you trust?*
+   Mine: Fisher 50%, cluster bootstrap 82%, random effects 92% (only if model right). I lean toward a
+   cluster-robust sandwich variance with a wild bootstrap.
+
+2. **What "coverage" means under a wrong model.**
+   *If the model is misspecified, should an interval be judged against the best-fitting parameter of the
+   wrong model, or against predictions?*
+   Mine: I use the best-fitting parameter now. Switching is easy.
+
+3. **Improve the model, or study it as it is.**
+   *A standard model from the literature fails a goodness-of-fit test. The project is about how design
+   methods behave with such models. Fix the model first, or keep it?*
+   Mine: I lean toward keeping it. Fixing could take weeks.
+
+4. **Choosing cut-offs honestly.**
+   *I propose diagnostics with thresholds and test them on a case whose outcome I already know. How do I
+   keep that honest?*
+   Mine: I plan to fix the thresholds in the repository before looking at Round 2 again, and then test on
+   two other public datasets I have not opened.
+
+5. **A published table I cannot fully reproduce.**
+   *Some of my numbers match the paper to three digits, others are far off, and the paper omits details.
+   How much time is exact reproduction worth?*
+   Mine: options are keep digging, email the authors, or document and move on.
+
+6. **Scope.**
+   *Is a thorough study of one dataset enough for a good thesis draft, with more datasets added later?*
+   Mine: draft due March 9. One dataset by then, two more in March-April.
+
+7. **(Optional) Optimization.**
+   *Assigning N units to a few hundred candidate conditions: is continuous relaxation plus rounding
+   acceptable, or should it be a mixed-integer program?*
+   Mine: I use gradient descent on allocation weights, then round.
+
+## Glossary
+
+- **Cell:** one battery.
+- **Condition / test point:** one combination of temperature, charge level, and (for cycling) charge rate,
+  discharge rate and depth of discharge.
+- **Check-up:** a capacity measurement on a cell, every few weeks.
+- **Storage ("calendar") aging:** loss while the cell just sits.
+- **Cycling aging:** loss from repeated charge and discharge.
+- **Round 1 / Round 2:** the paper's "stage 1" and "stage 2".
+- **Optimal design here:** the paper's "pi-OED": minimize one diagonal entry of the inverse Fisher
+  information matrix, given Round 1 estimates.
