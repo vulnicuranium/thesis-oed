@@ -46,3 +46,15 @@ Notebooks are numbered and must be run in order, because later ones read parquet
 - Notebook cells are written to be self-contained (reload the parquet from disk rather than depending on earlier kernel state) and carry a header comment saying what the cell tests.
 - Comments: concise and professional, describing what the code does. Comment non-obvious logic and statistical choices, not every line. Never reference the conversation (no "the table you just built").
 - Figures are saved to `figs/` and referenced from the LaTeX proposal.
+
+## Julia pipeline (added 2026-12-04)
+
+`julia/src/ThesisOED.jl` is an umbrella module; scripts `include` it and `using .ThesisOED, .ThesisOED.CalendarModel, ...`.
+
+- `src/CalendarModel.jl`: per-SoC calendar model, NLS (LM), mixed model (adaptive GH), cluster bootstrap, simulation with `:normal | :hetero | :t3` noise. Estimation routines accept any design type with fields `y, cell, cell_ids, cond, conds` and methods `with_y`, `subset_rows`. `Design` carries `socv` (continuous SoC); `load_calendar(..., arms=[(1,"FF"),(2,"pi")], soc_max=0.8)` pools arms.
+- `src/Inference.jl`: profile-likelihood CI, cluster-robust sandwich covariance, wild cluster bootstrap, `interval_table`.
+- `src/StroeblModels.jl`: published calendar/cycle forms (free amplitude, `p1 = 1/theta1`), alternatives for the maximin family, `CycleDesign` + `load_cycle`, published Tables D.2/D.3 values.
+- `src/Designs.jl`: candidate grids, virtual cells on an RPT schedule, per-cell FIM, D / A / pi criteria, softmax-weight optimizer (Optim L-BFGS + ForwardDiff), Bayesian and maximin variants, efficient rounding + exchange, LHS-like allocations, realization of allocations as simulatable designs.
+- `scripts/`: `coverage_grid.jl` + `summarize_coverage.jl` (C2), `diagnostics_s1.jl` (C1), `design_optimizer.jl` (C3), `reproduce_tables.jl` (Tables D.2/D.3). `julia/run_all.sh` runs everything; outputs go to `results/<c1|c2|c3|repro>/` (see `results/README.md`).
+- New deps in `julia/Project.toml` (CSV, CairoMakie, Distributions, HypothesisTests, StatsBase): regenerate the Manifest with `julia --project=julia -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'`.
+- The older `julia/simulate_coverage.jl` (S1 design, wellspec/misspec) still runs unchanged.
