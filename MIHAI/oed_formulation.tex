@@ -1,0 +1,1336 @@
+% =====================================================================
+%  The optimal experimental design problem behind Nathan Hu's thesis
+%  Advisor note, M. Anitescu, 2026-12-05.  Compile: pdflatex twice.
+%  Written against repo commit 84c8c6a.
+% =====================================================================
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{listings}
+\usepackage[colorlinks=true,linkcolor=BrickRed,urlcolor=RoyalBlue]{hyperref}
+\usepackage{cleveref}
+
+\lstdefinestyle{jl}{basicstyle=\ttfamily\scriptsize,commentstyle=\color{OliveGreen},
+  keywordstyle=\color{RoyalBlue}\bfseries,showstringspaces=false,columns=fullflexible,
+  breaklines=true,frame=single,framesep=4pt,rulecolor=\color{black!30},
+  morekeywords={function,return,end,for,in,using,const,if},
+  morecomment=[l]{\#}}
+
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\newcommand{\RR}{\mathbb{R}}
+\newcommand{\EE}{\mathbb{E}}
+\newcommand{\Mb}{\mathcal{M}}
+\newcommand{\Ib}{\mathcal{I}}
+\newcommand{\Xb}{\mathcal{X}}
+\newcommand{\Db}{\mathcal{D}}
+\newcommand{\tr}{\operatorname{tr}}
+\newcommand{\diag}{\operatorname{diag}}
+\newcommand{\lmin}{\lambda_{\min}}
+\newcommand{\psdge}{\succeq}
+
+\title{\vspace{-2.2em}The optimal experimental design problem behind the thesis\\[0.3em]
+\large A formulation, and why it differs from the one in the literature}
+\author{Advisor note --- M.\ Anitescu}
+\date{2026-12-05 \quad (repo commit \texttt{84c8c6a})}
+
+\begin{document}
+\maketitle
+\vspace{-1.5em}
+
+\begin{abstract}
+\noindent
+Nathan's three contributions (pre-hoc diagnostics, interval coverage, robust designs) are
+currently three separate studies. They are in fact one optimal experimental design problem,
+and each of his empirical findings is a statement about a different defect in the design
+problem that Stroebl et al.\ solved. This note writes that problem down. The outcome is a
+single convex program, \cref{eq:main}, whose feasibility \emph{is} the admissibility
+certificate that \cref{sec:cert} asks for; its three ingredients are a cluster-aware
+information matrix (\cref{sec:info}), a reparameterization-invariant objective
+(\cref{sec:invar}), and a lower bound on the information available about the model's own
+inadequacy (\cref{sec:detect}). Three of Nathan's results --- the $99.8\%$ sloppy direction,
+the $0.47$ Fisher coverage, and the inverted cycle parameterization --- then stop being
+separate observations and become consequences of one structure.
+\end{abstract}
+
+% =====================================================================
+\section{The problem as currently posed, and the three things wrong with it}
+
+Stroebl et al.\ solve, and Nathan currently reproduces in
+\texttt{julia/src/Designs.jl}, the \emph{parameter-individual} (pi-OED) problem
+\begin{equation}\label{eq:pi}
+\min_{n \in \mathbb{Z}_{\ge0}^{C}} \;\; \bigl(\Ib(\hat\theta;\,\xi_{S1} \cup \xi_n)^{-1}\bigr)_{kk}
+\qquad \text{s.t.} \quad \textstyle\sum_c n_c \le N ,
+\qquad
+\Ib = \frac{1}{\sigma^2}\sum_{l} \nabla_\theta f(x_l)\nabla_\theta f(x_l)^{\!\top},
+\end{equation}
+where $k$ indexes the parameter with the largest relative Fisher standard deviation at the
+pilot estimate $\hat\theta$. Three assumptions are built into \cref{eq:pi}, and each one is
+contradicted by something Nathan has already measured.
+
+\begin{enumerate}[leftmargin=2.2em]
+\item \textbf{Observations are independent with common variance $\sigma^2$.} They are not:
+his mixed fit gives a cell-level random effect on the log rate with
+$\hat\tau \approx 0.21$ against $\hat\sigma \approx 0.0014$, and his coverage study gives
+Fisher intervals covering $0.47$--$0.74$ for the rate parameters while \emph{over}-covering
+the time exponent at $1.00$. \Cref{sec:info} shows that this exact pattern --- too narrow
+for rate parameters, too wide for the within-cell shape --- is what the correct
+cluster-level information matrix predicts, and that it changes which designs are optimal,
+not merely how wide the reported intervals are.
+
+\item \textbf{The objective is a meaningful functional of $\theta$.} The criterion
+$(\Ib^{-1})_{kk}$ is \emph{not} invariant to how the model is parameterized
+(\cref{sec:invar}), and Nathan's reproduction indicates the published cycle parameters
+$\theta_2,\theta_3$ are reciprocals of the exponents he fits. Optimizing
+$(\Ib^{-1})_{kk}$ for a parameter whose definition is in doubt optimizes an arbitrary
+scalar.
+
+\item \textbf{The model is correct, so $\theta$ is a fixed target.} It is not: lack of fit
+is rejected in both sub-studies. Under misspecification the estimand itself is a function of
+the design (\cref{sec:drift}), so ``reduce the variance of $\theta_k$'' is not a well-posed
+objective, and a comparison of $\hat\theta$ before and after augmenting the design --- which
+is how the campaign was evaluated --- compares two different quantities.
+\end{enumerate}
+
+The thesis's real subject is the design problem that survives dropping all three.
+
+% =====================================================================
+\section{Observation model and the cluster-level information matrix}\label{sec:info}
+
+\paragraph{Model.} A cell $j$ at stress condition $x \in \Xb \subset \RR^d$ is measured at
+reference performance tests $t_1 < \dots < t_r$. Write the mean fade vector
+$\mu(x,\theta) \in \RR^r$, with the multiplicative structure common to both sub-studies,
+\begin{equation}\label{eq:mean}
+\mu_l(x,\theta) \;=\; k(x,\theta)\,\bigl(t_l^{\,z} - t_0^{\,z}\bigr),
+\qquad \log k(x,\theta) = \log k_{\mathrm{ref}} - \tfrac{E_a}{R}\bigl(\tfrac1T - \tfrac1{T_{\mathrm{ref}}}\bigr) + g(\text{SoC},\dots),
+\end{equation}
+and a cell-level random effect $b_j \sim N(0,\tau^2)$ on $\log k$, so that to first order the
+fade of cell $j$ is $(1+b_j)\mu(x,\theta) + \varepsilon_j$ with
+$\varepsilon_j \sim N(0,\sigma^2 I_r)$. The marginal covariance of one cell is therefore
+\begin{equation}\label{eq:V}
+V(x,\theta) \;=\; \sigma^2 I_r + \tau^2\,\mu(x,\theta)\mu(x,\theta)^{\!\top}.
+\end{equation}
+
+\begin{remark}
+\Cref{eq:V} already explains one of Nathan's model-free observations. The replicate standard
+deviation at a condition is $\sqrt{\sigma^2 + \tau^2\|\mu\|^2/r}$, i.e.\ \emph{proportional
+to the accumulated fade} once $\tau\mu \gg \sigma$. He measured exactly that: calendar noise
+flat over a $0$--$5\%$ loss range, cycle noise rising ``roughly proportional to the loss''
+from $0.05\%$ to $0.3\%$. So his $D_3$ heteroskedasticity finding is not an extra pathology
+to be modelled separately; it is the signature of the random effect already in
+\cref{eq:V}, and calibrating $\tau$ from the replicate spread is the natural way to set it.
+\end{remark}
+
+\paragraph{Per-cell information.} With $F(x,\theta) = \partial\mu/\partial\theta \in \RR^{r \times p}$
+and $G = F^{\!\top}F$, the Sherman--Morrison identity gives the information carried by
+\emph{one cell} at $x$:
+\begin{equation}\label{eq:Mcell}
+M(x,\theta) \;=\; F^{\!\top}V^{-1}F
+\;=\; \frac{1}{\sigma^{2}}\Bigl[\,G \;-\; \frac{\tau^{2}}{\sigma^{2}+\tau^{2}\|\mu\|^{2}}\,(F^{\!\top}\mu)(F^{\!\top}\mu)^{\!\top}\Bigr].
+\end{equation}
+In the parameterization \cref{eq:mean} the column of $F$ belonging to $\log k$ \emph{is}
+$\mu$ itself, so $F^{\!\top}\mu = G e_{\log k}$ and \cref{eq:Mcell} has a clean limit.
+
+\begin{proposition}[Information saturation]\label{prop:sat}
+As $\tau^2\|\mu\|^2/\sigma^2 \to \infty$,
+\[
+M(x,\theta) \;\longrightarrow\; \frac{1}{\sigma^2}\Bigl[\,G - \frac{G\,e\,e^{\!\top}G}{e^{\!\top}G\,e}\Bigr],
+\qquad e = e_{\log k},
+\]
+the $G$-orthogonal projection of $G$ off the rate direction. The limit is singular along
+$e$: a single cell carries \emph{no} information about its own rate level, however many
+check-ups it receives. Information about the rate parameters
+$(\log k_{\mathrm{ref}}, E_a, \delta_{\mathrm{SoC}})$ comes only from between-cell contrasts;
+information about the within-cell shape $z$ is unaffected by $\tau$.
+\end{proposition}
+
+\begin{remark}[This is a prediction, and it already matched]
+\Cref{prop:sat} says the naive $\Ib = G/\sigma^2$ \emph{overstates} information about rate
+parameters and leaves the time exponent alone --- so Fisher intervals should be too narrow
+for the former and about right or too wide for the latter. Nathan's well-specified coverage
+run, which was not designed as a test of this, gives: $E_a$ $0.52$, $\delta_{0.80}$ $0.47$,
+$\delta_{1.00}$ $0.54$, $\log k_{\mathrm{ref}}$ $0.74$ --- all rate parameters, all badly
+under-covering --- and $z$ at $1.00$, over-covering. Parameter by parameter, in the
+predicted direction. The formulation is not being imposed on his results; it is reading them.
+\end{remark}
+
+\paragraph{Design consequence, which is the point.} \Cref{eq:pi} computes $\Ib$ by summing
+over \emph{observations}, so it values a cell at $r$ times a single check-up. \Cref{eq:Mcell}
+values it at far less in the rate directions. A criterion built on the naive $\Ib$ therefore
+systematically over-prices extra check-ups and under-prices extra cells, and can rank two
+designs in the wrong order whenever they differ in how they trade cells against measurement
+frequency. \textbf{This is a mechanism for a pi-OED arm to lose to a grid that is not in
+Nathan's current $D_1$--$D_3$ list}, it is computable from pilot data alone, and it suggests
+a fourth diagnostic:
+\begin{equation}\label{eq:D4}
+D_4(c) \;=\; \frac{c^{\!\top}\bigl(\sum_j G_j/\sigma^2\bigr)^{-1}c}{c^{\!\top}\bigl(\sum_j M_j\bigr)^{-1}c}
+\;\in\;(0,1],
+\end{equation}
+the factor by which the naive information overstates what is known about the target
+functional $c$. In his code the relevant line is
+\texttt{CalendarModel.fim}, which returns $J^{\!\top}J/\sigma^2$: the mixed model exists in
+estimation (\texttt{fit\_mixed}) but has never been carried into \texttt{Designs.jl}.
+Closing that gap is the single highest-value change to the design code.
+
+% =====================================================================
+\section{Which functional to optimize}\label{sec:invar}
+
+Let $\varphi = h(\theta)$ be a smooth reparameterization, $H = \partial\theta/\partial\varphi$.
+Then $\Ib_\varphi = H^{\!\top}\Ib_\theta H$ and
+\[
+\bigl(\Ib_\varphi^{-1}\bigr)_{kk} \;=\; \Bigl(\frac{\partial \varphi_k}{\partial\theta}\Bigr)^{\!\top} \Ib_\theta^{-1} \Bigl(\frac{\partial\varphi_k}{\partial\theta}\Bigr),
+\qquad
+\log\det \Ib_\varphi = \log\det \Ib_\theta + 2\log|\det H| .
+\]
+The second term does not depend on the design. Hence:
+
+\begin{proposition}\label{prop:invar}
+The $D$-optimal design is invariant under any smooth reparameterization. The $A$-optimal and
+parameter-individual designs are not: $(\Ib^{-1})_{kk}$ is a criterion for the specific
+linear functional $c = \partial\varphi_k/\partial\theta$, which changes with the choice of
+coordinates.
+\end{proposition}
+
+This is textbook, and it is load-bearing here. Nathan's reproduction indicates the published
+cycle parameters satisfy $\theta_2 \approx 1/e_2$, $\theta_3 \approx 1/e_3$ where $e_i$ are
+the power-law exponents he fits, while $\theta_1$ and $\theta_5$ are the exponents directly.
+Under $\varphi = 1/e$, $\partial\varphi/\partial e = -1/e^2$, so the pi-criterion for
+$\varphi$ is $e^{-4}$ times the pi-criterion for $e$: as $e \to 0$ the objective diverges and
+the optimizer is driven entirely by a near-zero exponent. \textbf{The published cycle design
+was optimizing a functional that blows up precisely because the factor it targets has almost
+no effect}, and the reported drift $\theta_3: -12.8 \to -284.6$ with standard deviation
+$399.6$ is, in exponent coordinates, a small movement of a near-zero number. Three
+consequences:
+
+\begin{enumerate}[leftmargin=2.2em,itemsep=2pt]
+\item Do not run a parameter-individual criterion on a parameterization that has not been
+pinned down against the source. This is now the top item in the reproduction task.
+\item Prefer a criterion that is invariant by construction. Two are available: $D$-optimality
+(\cref{prop:invar}), and a \emph{predictive} criterion on a physical quantity, which is
+invariant because the quantity does not depend on coordinates at all:
+\begin{equation}\label{eq:pred}
+\Psi_{\mathrm{pred}}(w) \;=\; \int_{\Xb_{\mathrm{use}}} c(x,t_{\mathrm{use}})^{\!\top} \Sigma(w)\, c(x,t_{\mathrm{use}})\,\mathrm{d}\pi(x),
+\qquad c = \frac{\partial Q}{\partial\theta}\Big|_{(x,\,t_{\mathrm{use}})},
+\end{equation}
+with $\pi$ a distribution over the conditions the model will actually be used at. This is the
+accelerated-degradation-testing convention (variance of a lifetime quantile at the use
+condition) that Nathan's \S2.6 already identifies as missing from battery OED, and it is the
+right default for this thesis.
+\item A ``most uncertain parameter'' targeting rule inherits the same defect: ``largest
+relative standard deviation'' is not reparameterization invariant either. Note that in
+Nathan's own calendar fit the largest relative Fisher SD belongs to $\theta_2$ ($12.7\%$),
+not to the $\theta_0$ the paper targeted ($4.7\%$).
+\end{enumerate}
+
+\subsection{What ``predictive'' means here, precisely}\label{sec:whatpred}
+
+The term is used throughout, so it is worth pinning down. \emph{Predictive} means: minimize
+the variance of the quantity the fitted model will be used to compute, rather than the
+variance of one of its parameters.
+
+\paragraph{Definition.} Fix a \emph{use condition} $x$ and a \emph{use horizon}
+$t_{\mathrm{use}}$ --- both must be stated; see below. The model's prediction there is
+$\widehat{Q} = Q(t_{\mathrm{use}}; x, \hat\theta)$, and to first order
+\begin{equation}\label{eq:predvar}
+\operatorname{Var}\bigl(\widehat Q\bigr) \;=\; c(x)^{\!\top}M(w)^{-1}c(x),
+\qquad c(x) \;=\; \frac{\partial Q}{\partial\theta}\Big|_{(x,\,t_{\mathrm{use}}),\,\bar\theta} .
+\end{equation}
+Minimizing \cref{eq:predvar} for a \emph{single} $x$ is classical $c$-optimality (Elfving).
+Averaging it over a distribution $\pi$ of use conditions gives \cref{eq:pred}, and by
+linearity of the trace that is again of the form $\tr(M^{-1}W)$ with
+$W = \EE_\pi[c c^{\!\top}]$. \textbf{In the design literature this is
+$I$-optimality} (also called $V$-, $Q$- or integrated-variance optimality); the
+accelerated-degradation analogue, the asymptotic variance of a lifetime quantile at the use
+condition (Lim and Yum 2011, cited in Nathan's \S2.6 and \S3.3), is the same idea with $Q$
+replaced by a quantile.
+
+\paragraph{Why it is the right default here.} $Q$ is a physical quantity --- a capacity ---
+so $\operatorname{Var}(\widehat Q)$ does not change when the model is rewritten as $A x^{e}$
+or $A x^{1/\varphi}$. The criterion is therefore invariant by construction, where
+\cref{prop:invar} says $(\Ib^{-1})_{kk}$ is not. It also forces the question that
+parameter-individual design avoids: \emph{what will this model be used for?}
+
+\paragraph{Three things it is not, stated so they are not assumed.}
+\begin{enumerate}[leftmargin=2.2em,itemsep=2pt]
+\item \textbf{It is a variance, not a mean squared error.} \Cref{eq:predvar} omits the bias
+contributed by model discrepancy, which is the drift of \cref{eq:drift}. The honest
+predictive criterion under misspecification is
+$\operatorname{Var}(\widehat Q) + \mathrm{bias}(\widehat Q)^{2}$, and the second term is what
+the detectability constraint of \cref{sec:detect} controls indirectly. Everything computed in
+\cref{sec:toy} is the variance part alone.
+\item \textbf{It is the variance of the fitted curve, not of a new cell.} Predicting an
+individual future cell adds its own $\bar\tau^{2}\mu^{2} + \bar\sigma^{2}$, which does not
+depend on $w$ and so cannot change the optimal design --- but it dominates the reported
+number, so the two must not be quoted interchangeably.
+\item \textbf{It is only as defensible as $\pi$ and $t_{\mathrm{use}}$.} A warranty horizon
+of ten years and an end-of-life definition at $80\%$ state of health are different targets
+and give different designs. In \cref{sec:toy} the time dimension is suppressed and $\pi$ is
+log-uniform over the tested range, which is a neutral placeholder, not a recommendation.
+\end{enumerate}
+
+% =====================================================================
+\section{Model discrepancy: the estimand moves with the design}\label{sec:drift}
+
+Let the truth be $f(x,t) = Q(t;x,\theta) + \delta(x,t)$ with $\delta$ in a discrepancy class
+$\Db$ (an RKHS ball $\|\delta\|_{\mathcal H}\le\rho$, or a finite family of alternative model
+forms --- Nathan already has the latter: \texttt{fade\_cyc\_inter}, the reduced model, a knee
+term). Under weights $w$ the least-squares estimand is the projection
+\begin{equation}\label{eq:pseudo}
+\theta^*(w,\delta) \;=\; \arg\min_\theta \sum_c w_c \,\bigl\| f(x_c,\cdot) - \mu(x_c,\theta)\bigr\|^2_{V_c^{-1}} .
+\end{equation}
+Differentiating the first-order condition $\sum_c w_c F_c^{\!\top}V_c^{-1}(f_c - \mu_c)=0$:
+
+\begin{proposition}[Design-induced drift of the estimand]\label{prop:drift}
+\begin{equation}\label{eq:drift}
+\frac{\partial\theta^*}{\partial w_c} \;=\; M(w)^{-1}\,F_c^{\!\top}V_c^{-1}\delta_c ,
+\qquad M(w) = \sum_c w_c M_c .
+\end{equation}
+\end{proposition}
+
+\Cref{eq:drift} is the precise content of White et al.'s ``OED backfires in sloppy systems'':
+$M(w)^{-1}$ amplifies along small-eigenvalue directions, so adding cells at a condition where
+the model is wrong moves the estimand by an amount inversely proportional to how well that
+direction was determined. Nathan's $D_1$ measures exactly the amplification factor
+($99.81\%$ of the cycle target's variance lies along the single smallest eigendirection), and
+his $D_2$ support statistic measures exactly $\delta_c$ at the proposed points (all twelve
+cycle pi-OED conditions at minimum distance $0.27$--$0.65$ from anything in the pilot, zero
+pilot conditions within radius $0.25$). \textbf{$D_1$ and $D_2$ are the two factors of the
+same product}, and the product, not either factor, is the quantity that should be thresholded.
+
+\begin{remark}[Two mechanisms for the $4\sigma$ phenomenon, and how to separate them]
+Comparing bootstrap distributions of $\hat\theta$ from $S1$ and from $S1\cup S2$ compares
+estimators of $\theta^*(w_1)$ and $\theta^*(w_2)$, which differ by \cref{eq:drift} whenever
+$\delta \ne 0$. So non-overlap is expected under misspecification and is not evidence of
+non-convergence. The authors' own virtual experiment reproduced a $4\sigma$ separation with
+the \emph{correct} model, which establishes that a second, bootstrap-narrowness mechanism
+also exists --- Nathan's hypothesis, supported by his $0.83$ bootstrap coverage. Both are
+real; the decomposition is testable, because the drift term is \emph{predictable} from the
+fitted discrepancy through \cref{eq:drift} while the narrowness term is not design-directional.
+This is a sharper version of RQ2 hypothesis (i) than the one currently in the proposal.
+\end{remark}
+
+% =====================================================================
+\section{Detectability: the constraint nobody imposes}\label{sec:detect}
+
+Augment the model with a discrepancy parameter $\gamma \in \RR^q$ spanning the alternatives
+to be guarded against (interaction, knee, extra stress level), so the full parameter is
+$(\theta,\gamma)$ with $\gamma = 0$ the maintained model. Partition
+\[
+M(w) \;=\; \begin{pmatrix} M_{\theta\theta}(w) & M_{\theta\gamma}(w) \\ M_{\gamma\theta}(w) & M_{\gamma\gamma}(w)\end{pmatrix}.
+\]
+The information about the discrepancy \emph{after} profiling out $\theta$ is the Schur
+complement $S(w) = M_{\gamma\gamma} - M_{\gamma\theta}M_{\theta\theta}^{-1}M_{\theta\gamma}$,
+and the natural compromise requirement is a floor on it,
+\begin{equation}\label{eq:detect}
+\lmin\bigl(S(w)\bigr) \;\ge\; \kappa .
+\end{equation}
+In words: \emph{the design must retain the power to discover that the model it was optimized
+under is wrong.} This is the formal version of Lim and Yum's third stress level, it is the
+ingredient Nathan identifies as missing from battery OED, and it is the thesis's novelty. A
+pure pi-OED design drives $\lmin(S) \to 0$ --- it concentrates all cells at conditions chosen
+to be maximally informative \emph{given} the model, which is exactly where the model and its
+alternatives agree least distinguishably.
+
+% =====================================================================
+\section{The formulation}\label{sec:main}
+
+Collect the pieces. Candidate conditions $x_1,\dots,x_C$, pilot information $M_0$, budget
+$N$ new cells, continuous weights $w \in \Delta_{C-1}$, per-cell information $M_c$ from
+\cref{eq:Mcell}, total $M(w) = M_0 + N\sum_c w_c M_c$, target functional $c$ from
+\cref{eq:pred}, discrepancy block $\gamma$, floor $\kappa \ge 0$, and a prior $\pi$ over
+$\theta$ built from the pilot bootstrap draws. The design problem is
+\begin{equation}\label{eq:main}
+\boxed{\;
+\begin{aligned}
+\min_{w,\;u}\;\; & \EE_{\theta\sim\pi}\bigl[u(\theta)\bigr] \quad\text{or}\quad \max_{\theta\in\hat\Theta_{1-\alpha}} u(\theta) \\
+\text{s.t.}\;\; & \begin{pmatrix} M(w,\theta) & c(\theta) \\ c(\theta)^{\!\top} & u(\theta)\end{pmatrix} \psdge 0
+ && \forall\,\theta \in \text{(draws / vertices)} \\[2pt]
+ & M(w,\theta) - \kappa\,E_\gamma \psdge 0
+ && \forall\,\theta &&\text{\small[detectability, \cref{eq:detect}]} \\[2pt]
+ & \textstyle\sum_c w_c = 1,\quad w \ge 0,
+\end{aligned}\;}
+\end{equation}
+where $E_\gamma = \diag(0_{p},I_q)$. The first block is the standard Schur-complement
+representation of $c^{\!\top}M^{-1}c \le u$; the second is \cref{eq:detect} rewritten as a
+linear matrix inequality, since for $M_{\theta\theta}\succ0$,
+$S(w) \psdge \kappa I \iff M(w) - \kappa E_\gamma \psdge 0$.
+
+\paragraph{What $u(\theta)$ is.} It is an \emph{epigraph variable}, not a quantity in the
+model. For $M \succ 0$ the Schur complement gives
+$\bigl(\begin{smallmatrix} M & c \\ c^{\!\top} & u\end{smallmatrix}\bigr) \psdge 0
+\iff u \ge c^{\!\top}M^{-1}c$, so ``minimize $u$ subject to that inequality'' \emph{is}
+``minimize $c^{\!\top}M(w)^{-1}c$'', and at the optimum $u$ equals the criterion's value.
+It carries the argument $\theta$ only because there is one copy of the block per
+scenario --- one prior draw, or one vertex of the pilot confidence region --- each with its
+own $M(w,\theta)$ and $c(\theta)$; the objective then averages those $u(\theta)$ (Bayesian)
+or takes their maximum (maximin). For $A$-optimality there are $p$ such variables, one per
+column of a factor of $W$; see \cref{lst:jump}, where they are the vector \texttt{u}.
+
+\begin{proposition}[\cref{eq:main} is a semidefinite program]\label{prop:sdp}
+$M(w,\theta)$ is affine in $w$; both constraint families are linear matrix inequalities in
+$(w,u)$; the objective is linear. Hence \cref{eq:main} is an SDP, convex in $w$ for each
+fixed $\theta$ and remaining convex after averaging over prior draws (sum of convex) or
+taking a worst case over a finite set (pointwise maximum of convex). In particular the
+detectability constraint set is convex: $S(\cdot)$ is matrix-concave on the positive
+semidefinite cone and $\lmin$ is concave and matrix-monotone, so $\{w : \lmin(S(w))\ge\kappa\}$
+is convex. The same construction covers $A$-optimality ($p$ copies of the first block,
+objective $\sum_k u_k$) and, with $\log\det$, a \texttt{MAXDET} problem for $D$-optimality.
+\end{proposition}
+
+\begin{remark}[This matters for his code]
+\texttt{Designs.jl} currently parameterizes $w$ by a softmax and runs L-BFGS with five random
+restarts. That is a \emph{non-convex reparameterization of a convex problem}: the restarts
+exist to work around a difficulty the formulation does not have. Posed as \cref{eq:main} with
+$p+q \approx 8$ and a few hundred candidates, it is a small SDP that solves to global
+optimality in milliseconds and returns a certificate of optimality --- which is worth having
+in a thesis whose whole subject is certification. His Pukelsheim rounding and exchange step
+then apply unchanged to the integer design, with the usual $O(p/N)$ efficiency loss. On his
+open question 7: continuous relaxation plus rounding is not merely acceptable, it is
+provably near-optimal here, and a mixed-integer program buys nothing.
+\end{remark}
+
+% =====================================================================
+\section{A worked instance: what the choice of parameters costs}\label{sec:toy}
+
+Everything in \cref{sec:invar,sec:detect} can be shown on an instance small enough to solve
+in closed form. Two parameters, one stress factor, designs that are distributions on an
+interval. Every number below was computed twice, independently, in SciPy and in the JuMP
+model of \cref{lst:jump}; they agree to five digits.
+
+\subsection{Notation: what is chosen, what is estimated, what is solved for}\label{sec:toynot}
+
+Four kinds of symbol appear, and keeping them apart is most of the clarity in this section.
+Every symbol used anywhere in \cref{sec:toy} is listed, with its dimension.
+
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+& Symbol & Dimension & \\
+\midrule
+\textbf{Decision variables} & $w$ & $\RR^{C}$, $C=81$ & the design: the fraction of the
+cells sent to each candidate \\
+\emph{what the program} & & on $\Delta_{C-1}$ & condition. See the dimension note below. \\
+\emph{solves for} & $p$ & $[0,1]$ & the whole of $w$ once \cref{prop:support} applies: the
+mass at $x_{\min}$ \\
+ & $u$ & $\RR^{2}$ & epigraph variables; at the optimum $\sum_k u_k = \Psi_W$ \\[4pt]
+\textbf{Model parameters} & $\theta = (a,e)$ & $\RR^{2}$ & \emph{unknown}; what the campaign
+exists to estimate. $a$ is the \\
+\emph{the unknowns; they} & & & log-fade at $x_{\mathrm{ref}}$, $e$ the exponent on charge rate \\
+\emph{never take a value} & $\gamma$ & $\RR$ & \emph{unknown} discrepancy coefficient
+(curvature), maintained at $0$ \\[4pt]
+\textbf{Plug-in estimates} & $\bar\theta = (\bar a,\bar e)$ & $\RR^{2}$ & pilot values
+substituted into the criterion \\
+\emph{overbar $=$ a number} & $\bar\sigma^{2}$, $\bar\tau$ & $\RR$ & pilot noise scale,
+pilot cell-effect scale \\
+\emph{fixed before the run} & $\bar d$ & $\RR$ & the re-centred time exponent, failure mode
+(c) \\[4pt]
+\textbf{Fixed constants} & $x_{\mathrm{ref}}$ & $\RR$ & reference condition, a modelling
+choice \\
+\emph{known exactly} & $[x_{\min},x_{\max}]$ & $\RR^{2}$ & equipment range of the factor \\
+ & $\{x_c\}_{c=1}^{C}$ & $\RR^{C}$ & candidate conditions \\
+ & $\pi$ & measure & use distribution \\
+ & $\kappa$, $N$ & $\RR$, $\mathbb{N}$ & detectability floor, cell budget \\[4pt]
+\textbf{Derived} & $s = \log(x/x_{\mathrm{ref}})$ & $\RR$ & design coordinate,
+$s\in[s_L,s_H] = [-2.3026,\,0.6931]$ \\
+\emph{functions of the} & $y$ & $\RR$ & one cell's log-fade: the observation \\
+\emph{above, not free} & $g_2(s), g_3(s)$ & $\RR^{2},\RR^{3}$ & gradient of the mean in
+$\theta$, and in $(\theta,\gamma)$ \\
+ & $m_1, m_2$ & $\RR$ & $\EE_\xi[s]$, $\EE_\xi[s^2]$: the \emph{only} functionals of the
+design \\
+ & & & that the two-parameter problem can see \\
+ & $v$ & $\RR$ & $m_2 - m_1^2 = \operatorname{Var}_\xi(s)$ \\
+ & $M(\xi)$ & $2\times2$ or $3\times3$ & information matrix, \cref{eq:toyM} \\
+ & $W$, entries $W_{ij}$ & $2\times2$ & \emph{criterion} matrix --- not the weights $w$;
+see \cref{sec:toyW} \\
+ & $\Psi_W(\xi) = \tr(M^{-1}W)$ & $\RR$ & the criterion being minimized \\
+ & $S(\xi)$ & $\RR$ & Schur complement of the $\gamma$ block: curvature information \\
+ & $L$, $E_\gamma$ & $2\times2$, $3\times3$ & Cholesky factor of $W$; selector of the
+$\gamma$ block \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{The dimension of the weight vector, and where it comes from.}
+A design is in principle a probability \emph{measure} $\xi$ on the interval
+$[x_{\min},x_{\max}]$ --- an infinite-dimensional object. To make it a semidefinite program
+one restricts to measures supported on a finite candidate set $\{x_c\}_{c=1}^{C}$, and $w$ is
+the vector of masses, so $\dim w = C$. That $C$ is a \emph{discretization choice}, not a
+modelling assumption and not something estimated. Here $C = 81$, log-spaced --- i.e.\
+uniform in the design coordinate $s$, since the model is linear in $s$ --- and deliberately
+\emph{odd}, so that the log-midpoint $\sqrt{x_{\min}x_{\max}} = 0.2236$ is itself a grid
+node; that is where the validation point of \cref{sec:toydet} lands.
+
+The \emph{solution} is far smaller than $C$. With $\kappa = 0$, \cref{prop:support} says the
+optimum is carried by the two endpoints, so the entire design is the single number $p$ and
+the problem is one-dimensional. With the curvature constraint the optimum uses three points.
+The general bound is Carath\'eodory: in the augmented model $M(\xi)$ depends on $\xi$ only
+through the moments $(m_1,m_2,m_3,m_4)\in\RR^4$, so every design can be replaced by one on at
+most five support points with identical information; the computed optima use two and three.
+
+\textbf{Is there a discretization error?} Checked rather than assumed, against a
+\emph{grid-free} reference: the same problem solved over continuous support locations and
+masses (SLSQP, \texttt{ftol}$\,=10^{-14}$), which gives
+$\Psi_{\mathrm{pred}}^{\star} = 1.3333333333$ at $\kappa=0$ and $1.3651125119$ at
+$\kappa=0.40$, with the third point exactly at the log-midpoint. Against that reference:
+
+\begin{center}\small
+\begin{tabular}{@{}rlrlrl@{}}
+\toprule
+& & \multicolumn{2}{c}{$\kappa = 0$} & \multicolumn{2}{c}{$\kappa = 0.40$} \\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+$C$ & midpoint a node? & $\Psi - \Psi^\star$ & support & $\Psi - \Psi^\star$ & support \\
+\midrule
+$20$ & no (even) & $1.4\cdot10^{-7}$ & $0.050$, $1.000$ & $\mathbf{1.8\cdot10^{-4}}$ & $0.050$, \textbf{0.2067}, \textbf{0.2419}, $1.000$ \\
+$21$ & yes & $6.9\cdot10^{-8}$ & same & $-6.1\cdot10^{-6}$ & $0.050$, $0.2236$, $1.000$ \\
+$80$ & no (even) & $3.3\cdot10^{-6}$ & same & $\mathbf{1.9\cdot10^{-5}}$ & $0.050$, \textbf{0.2194}, \textbf{0.2279}, $1.000$ \\
+$81$ & yes & $3.3\cdot10^{-6}$ & same & $3.4\cdot10^{-6}$ & $0.050$, $0.2236$, $1.000$ \\
+$320$ & no (even) & $7.8\cdot10^{-6}$ & same & $-2.5\cdot10^{-6}$ & $0.050$, $0.2247$, $1.000$ \\
+$321$ & yes & $-1.6\cdot10^{-7}$ & same & $1.8\cdot10^{-5}$ & $0.050$, $0.2236$, $1.000$ \\
+\midrule
+\multicolumn{2}{@{}l}{$81$, SCS tolerance $10^{-12}$} & $6.9\cdot10^{-11}$ & same & $-3.0\cdot10^{-10}$ & $0.050$, $0.2236$, $1.000$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Three things come out of this, and they are different from each other.
+
+\begin{enumerate}[leftmargin=2.2em,itemsep=2pt]
+\item \textbf{At $\kappa = 0$ the discretization error is exactly zero, at every $C$.} The
+grid is built as $\exp(\mathrm{range}(\log x_{\min},\log x_{\max}))$, so $s_L$ and $s_H$ are
+nodes by construction, and \cref{prop:support} says the optimum needs nothing else. The
+residuals in that column are $10^{-7}$ to $10^{-6}$ and move \emph{non-monotonically} with
+$C$ --- the signature of solver tolerance, not of a grid.
+\item \textbf{At $\kappa > 0$ the grid does matter, and visibly.} The optimal third point is
+the log-midpoint $0.2236$, which is a node only when $C$ is odd. On an even grid the solver
+cannot place it and \emph{straddles} it with two adjacent nodes --- $0.2067$ and $0.2419$ at
+$C=20$, $0.2194$ and $0.2279$ at $C=80$ --- at an error of $1.8\cdot10^{-4}$, an order of
+magnitude worse than the odd grids. This is real discretization error. It is why $C$ was
+chosen odd, and that choice is now justified by measurement rather than by assertion.
+\item \textbf{The residual wobble is the conic solver, and it is removable.} Tightening SCS
+to $10^{-12}$ drops the error to $7\cdot10^{-11}$ and $-3\cdot10^{-10}$, reproducing the
+grid-free reference to ten digits.
+\end{enumerate}
+
+\noindent \textbf{None of this touches the percentages in \cref{sec:toyopt,sec:toydet}}, for
+two reasons. They are computed from the closed forms
+\cref{eq:pstar,eq:psistar,eq:eff}, which are exact; and even taken from the solver they are
+quoted to $0.1\%$, i.e.\ $10^{-3}$, which is one to four orders of magnitude above the worst
+numerical error in the table. So $C = 81$ is a convenience at $\kappa = 0$ and a deliberate
+choice at $\kappa > 0$, and nothing in \cref{sec:toy} rests on either.
+
+\paragraph{Where each fixed number comes from, before the program is run.}
+\begin{center}\small
+\begin{tabular}{@{}llp{8.1cm}@{}}
+\toprule
+Symbol & Value here & How it is obtained \\
+\midrule
+$\bar e$ & $0.05$ & \emph{Estimated.} Nonlinear least squares on the stage-1 cycle data:
+$\hat e_2 = 0.0291$ with Fisher SD $0.0232$
+(\texttt{results/repro/table\_D3\_reproduced.csv}). The published $\theta_2 = 19.05$ implies
+$1/19.05 = 0.0525$. The instance uses $0.05$, between the two. \\
+$\bar a$ & $\log 0.05$ & \emph{Estimated.} Same fit; the log-fade at $x_{\mathrm{ref}}$ at the
+end of the schedule, about $5\%$. Enters \emph{only} the relative-SD comparison in (c). \\
+$\bar\sigma^2$ & $1$ & \emph{Estimated.} Pilot residual mean square. It enters
+\cref{eq:toyM} only through the factor $\bar\sigma^2/N$, which multiplies every criterion
+equally, so it cancels from every optimal design and fixes only the units. \\
+$N$ & --- & \emph{Given.} The cell budget; same remark, it cancels. \\
+$x_{\mathrm{ref}}$ & $0.5$\,C & \emph{Chosen.} A normalization with no physical content;
+\texttt{CCH\_REF} in \texttt{julia/src/StroeblModels.jl}. Failure mode (a) is about this. \\
+$[x_{\min},x_{\max}]$ & $[0.05,\,1.0]$\,C & \emph{Given.} The equipment range of the charge
+rate in the Stroebl campaign. \\
+$\{x_c\}$ & $81$ log-spaced & \emph{Chosen.} Discretization of the design space. \\
+$\pi$ & log-uniform on $[x_{\min},x_{\max}]$ & \emph{Chosen, and must be stated.} The
+distribution of conditions the fitted model will be used at. \\
+$\kappa$ & swept, $0$ to $0.70$ & \emph{Chosen.} The detectability floor; it is the question
+being asked, not a quantity to estimate. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{The instance}
+
+One stress factor: the charge rate $x \in [x_{\min},x_{\max}] = [0.05, 1.0]$\,C. Write $s$ for
+the design coordinate and $y$ for the log-fade of one cell,
+\begin{equation}\label{eq:toy}
+s \;=\; \log\frac{x}{x_{\mathrm{ref}}} \in [s_L,s_H] = [-2.3026,\;0.6931],
+\qquad
+y \;=\; a + e\,s + \varepsilon, \quad \varepsilon\sim N(0,\bar\sigma^2),
+\end{equation}
+with $\theta = (a,e)$ the unknown parameters: $a = \log A$ is the log-fade at the reference
+rate and $e$ the power-law exponent on charge rate. This is \emph{exactly} the aging model of
+\cref{eq:mean} in logarithms, with one factor and the time dimension suppressed; it is a
+straight line, and nothing below depends on it being more complicated.
+
+\paragraph{The information matrix is linear in the design.} A design is a probability measure
+$\xi$ on $[x_{\min},x_{\max}]$; restricted to the candidates it is the weight vector $w$ with
+$\sum_c w_c = 1$, $w_c \ge 0$. One cell at $s_c$ contributes
+$g_2(s_c)g_2(s_c)^{\!\top}/\bar\sigma^2$ with $g_2(s) = \partial(a+es)/\partial\theta = (1,s)^{\!\top}$, so
+\begin{equation}\label{eq:toyMlin}
+M(w) \;=\; \frac{N}{\bar\sigma^{2}}\sum_{c=1}^{C} w_c \begin{pmatrix}1\\ s_c\end{pmatrix}\begin{pmatrix}1 & s_c\end{pmatrix}
+\;=\; \frac{N}{\bar\sigma^{2}}\sum_{c=1}^{C} w_c \begin{pmatrix}1 & s_c \\ s_c & s_c^{2}\end{pmatrix}.
+\end{equation}
+Define the \emph{moments}
+\begin{equation}\label{eq:moments}
+m_k(w) \;=\; \sum_{c=1}^{C} w_c\, s_c^{\,k}, \qquad k = 0,1,2,\dots,
+\qquad m_0(w) = \textstyle\sum_c w_c = 1 .
+\end{equation}
+\textbf{Each $m_k$ is a linear functional of $w$} --- $m_k = \langle \sigma_k, w\rangle$ with
+$\sigma_k = (s_1^k,\dots,s_C^k)^{\!\top}$ --- and therefore $M(w)$ is linear in $w$:
+\begin{equation}\label{eq:toyM}
+M(w) = \frac{N}{\bar\sigma^{2}}\begin{pmatrix} 1 & m_1(w) \\ m_1(w) & m_2(w)\end{pmatrix},
+\qquad
+\det M(w) = \frac{N^2}{\bar\sigma^{4}}\,v(w), \quad v(w) := m_2(w) - m_1(w)^2 ,
+\end{equation}
+\begin{equation}\label{eq:toyMinv}
+M(w)^{-1} \;=\; \frac{\bar\sigma^{2}}{N\,v(w)}\begin{pmatrix} m_2(w) & -m_1(w) \\ -m_1(w) & 1\end{pmatrix}.
+\end{equation}
+Two consequences used throughout. First, $w$ enters \emph{only} through the pair
+$(m_1,m_2)$: the design space $\Delta_{C-1} \subset \RR^{81}$ collapses to a two-dimensional
+\emph{moment space}, and any two designs with the same $(m_1,m_2)$ are indistinguishable to
+every criterion below. Second, $v(w) = \operatorname{Var}_\xi(s)$ is a \emph{concave}
+quadratic in $w$ (it is $m_2$, linear, minus $m_1^2$, a convex square), which is what makes
+the criteria convex.
+
+\begin{remark}[The instance isolates the effect of the criterion]\label{rem:nolocal}
+The model is linear in $\theta$, so $g_2(s) = (1,s)$ does not involve $\theta$ and
+\textbf{$M(w)$ does not depend on the parameters at all}. Consequently $\bar\theta$ enters
+nowhere in \crefrange{eq:toyMlin}{eq:toyMinv}; it appears only inside the criterion matrix
+$W$, and in the relative-SD comparison. Nothing in this section is therefore an artifact of
+linearizing at the wrong point --- the local-optimality problem of \cref{eq:pi} is switched
+off, and every difference seen below is caused purely by the choice of criterion. In the real
+nonlinear model both effects are present and would be confounded; here they are not.
+\end{remark}
+
+\subsection{Every criterion here is \texorpdfstring{$\tr(M^{-1}W)$}{tr(M-1 W)}; the parameterization silently chooses \texorpdfstring{$W$}{W}}\label{sec:toyW}
+
+\paragraph{The general form.} For any symmetric $W = (W_{ij})$ --- note $W$ is the
+\emph{criterion} matrix and is not the design weights $w$ --- substitute
+\cref{eq:toyMinv}:
+\begin{align}
+\Psi_W(w) \;=\; \tr\bigl(M(w)^{-1}W\bigr)
+&= \frac{\bar\sigma^{2}}{N\,v}\,\tr\!\left[\begin{pmatrix} m_2 & -m_1 \\ -m_1 & 1\end{pmatrix}\begin{pmatrix} W_{11} & W_{12} \\ W_{12} & W_{22}\end{pmatrix}\right] \notag\\
+&= \frac{\bar\sigma^{2}}{N\,v}\Bigl[(m_2W_{11} - m_1W_{12}) + (-m_1W_{12} + W_{22})\Bigr] \notag\\
+&= \frac{\bar\sigma^{2}}{N}\cdot\frac{W_{11}m_2 - 2W_{12}m_1 + W_{22}}{m_2 - m_1^{2}} .
+\label{eq:toypsi}
+\end{align}
+Numerator and denominator are both affine in $(m_1,m_2)$ up to the single square $m_1^2$, and
+both are therefore explicit in $w$ through \cref{eq:moments}.
+
+\paragraph{Where each $W$ comes from.} Not asserted --- derived. For any fixed vector
+$c\in\RR^2$, the variance of the estimate of the linear functional $c^{\!\top}\theta$ is
+$c^{\!\top}M^{-1}c = \tr(M^{-1}cc^{\!\top})$, so $W = cc^{\!\top}$; sums of such functionals
+give sums of such $W$. Term by term, from \cref{eq:toyMinv}:
+\begin{align}
+\operatorname{Var}(\hat e) &= (M^{-1})_{22} = \frac{\bar\sigma^{2}}{N v} && \Longrightarrow\quad W = \diag(0,1), \label{eq:We}\\
+\operatorname{Var}(\hat a) &= (M^{-1})_{11} = \frac{\bar\sigma^{2}m_2}{N v} && \Longrightarrow\quad W = \diag(1,0), \label{eq:Wa}\\
+\operatorname{Var}(\hat a) + \operatorname{Var}(\hat e) &= \tr M^{-1} && \Longrightarrow\quad W = \diag(1,1), \label{eq:WA}
+\end{align}
+the last being $A$-optimality in the coordinates $\theta = (a,e)$ in which the model is
+written as $A\,x^{e}$. Now reparameterize the exponent reciprocally, $\varphi = 1/e$, as the
+published tables do. The delta method at the pilot value gives
+$\partial\varphi/\partial e = -1/\bar e^{\,2}$ and
+\begin{equation}\label{eq:Wrecip}
+\operatorname{Var}(\hat\varphi) \;=\; \Bigl(\frac{\partial\varphi}{\partial e}\Bigr)^{2}\operatorname{Var}(\hat e) \;=\; \frac{\operatorname{Var}(\hat e)}{\bar e^{\,4}}
+\qquad\Longrightarrow\qquad
+\operatorname{Var}(\hat a) + \operatorname{Var}(\hat\varphi) \;\Longrightarrow\; W = \diag\bigl(1,\ \bar e^{\,-4}\bigr).
+\end{equation}
+Finally the predictive criterion. The predicted log-fade at a condition $s$ is
+$\hat y(s) = c(s)^{\!\top}\hat\theta$ with $c(s) = (1,s)^{\!\top}$, so with $S \sim \pi$ the
+use distribution,
+\begin{equation}\label{eq:Wpred}
+\Psi_{\mathrm{pred}}(w) = \EE_{\pi}\bigl[c(S)^{\!\top}M^{-1}c(S)\bigr]
+= \EE_{\pi}\bigl[\tr\bigl(M^{-1}c(S)c(S)^{\!\top}\bigr)\bigr]
+= \tr\bigl(M^{-1}W_{\mathrm{pred}}\bigr),
+\quad W_{\mathrm{pred}} = \EE_{\pi}\bigl[c(S)c(S)^{\!\top}\bigr],
+\end{equation}
+the exchange of trace and expectation being linearity. Collecting:
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Criterion & $W$ & From & Where the $W$ comes from \\
+\midrule
+pi-OED on the exponent & $\diag(0,1)$ & \cref{eq:We} & a choice of which parameter is ``most uncertain'' \\
+pi-OED on the amplitude & $\diag(1,0)$ & \cref{eq:Wa} & the same choice, resolved differently \\
+$A$, exponent coordinates & $\diag(1,1)$ & \cref{eq:WA} & writing the model as $A x^{e}$ \\
+$A$, reciprocal coordinates & $\diag(1,\bar e^{\,-4})$ & \cref{eq:Wrecip} & writing it as $A x^{1/\varphi}$ \\
+Predictive & $\EE_\pi[cc^{\!\top}]$ & \cref{eq:Wpred} & a stated question \\
+\bottomrule
+\end{tabular}
+\end{center}
+Only the last row has an argument behind it. The other four are the consequence of a
+notational decision, and the point of this section is that they are not the same decision.
+Note also that \cref{eq:Wrecip} is the only one in which a plug-in estimate appears: that $W$
+carries $\bar e$, so that criterion --- alone among the five --- depends on a number the
+pilot supplies with error. Failure mode (d) is the consequence.
+
+\paragraph{One scalar does all the work.} Define, for a candidate at coordinate $s$,
+\begin{equation}\label{eq:qdef}
+q(s) \;:=\; \begin{pmatrix} s & -1\end{pmatrix} W \begin{pmatrix} s \\ -1\end{pmatrix} \;=\; W_{11}s^{2} - 2W_{12}s + W_{22} \;\ge\; 0 \quad\text{for } W \psdge 0 .
+\end{equation}
+Because $m_0 = 1$, the numerator of \cref{eq:toypsi} is exactly the $\xi$-average of $q$:
+\begin{equation}\label{eq:numq}
+W_{11}m_2 - 2W_{12}m_1 + W_{22} \;=\; \sum_c w_c\bigl(W_{11}s_c^{2} - 2W_{12}s_c + W_{22}\bigr) \;=\; \EE_\xi\bigl[q(s)\bigr],
+\end{equation}
+\emph{linear in $w$}. So
+\begin{equation}\label{eq:psiq}
+\boxed{\;\Psi_W(w) \;=\; \frac{\bar\sigma^{2}}{N}\cdot\frac{\EE_\xi[q(s)]}{\operatorname{Var}_\xi(s)}\;}
+\end{equation}
+--- a linear functional of $w$ over a concave quadratic one. For the predictive criterion
+$q$ has a reading: substituting $W_{\mathrm{pred}} = \EE_\pi[cc^{\!\top}]$ into
+\cref{eq:qdef} gives $q(s) = \EE_\pi\bigl[(s-S)^{2}\bigr] = (s - \EE_\pi S)^{2} + \operatorname{Var}_\pi(S)$,
+the mean squared distance from the candidate to the use distribution.
+
+\begin{proposition}[Support]\label{prop:support}
+For any $W\psdge 0$ the optimum of \cref{eq:psiq} is attained by a design supported on
+$\{s_L,s_H\}$.
+\end{proposition}
+\begin{proof}
+By \cref{eq:moments} the criterion depends on $w$ only through $(m_1,m_2)$, which ranges over
+$\mathcal{S} = \mathrm{conv}\{(s,s^{2}) : s\in[s_L,s_H]\}$, the region above the parabola
+$m_2 = m_1^{2}$ and below the chord joining $(s_L,s_L^{2})$ and $(s_H,s_H^{2})$. Writing
+$\Psi_W = \frac{\bar\sigma^2}{N}\frac{\mathcal N}{\mathcal D}$ with
+$\mathcal N = W_{11}m_2 - 2W_{12}m_1 + W_{22}$ and $\mathcal D = m_2 - m_1^{2}$,
+\[
+\frac{\partial \Psi_W}{\partial m_2}\Big|_{m_1}
+= \frac{\bar\sigma^2}{N}\cdot\frac{W_{11}\mathcal D - \mathcal N}{\mathcal D^{2}}
+= -\frac{\bar\sigma^2}{N}\cdot\frac{W_{11}m_1^{2} - 2W_{12}m_1 + W_{22}}{\mathcal D^{2}}
+= -\frac{\bar\sigma^2}{N}\cdot\frac{q(m_1)}{\mathcal D^{2}} \;\le\; 0,
+\]
+since $q \ge 0$ by \cref{eq:qdef}. So at fixed $m_1$ the criterion is non-increasing in
+$m_2$, and the optimum lies on the upper boundary of $\mathcal S$, which is exactly the
+chord --- the set of two-point designs on $\{s_L,s_H\}$.
+\end{proof}
+
+So write $\xi_p$ for the design placing a fraction $p$ of the cells at $x_{\min} = 0.05$ and
+$1-p$ at $x_{\max} = 1.0$. \textbf{The entire design problem is one number.}
+
+\subsection{Solving it in closed form}\label{sec:toyclosed}
+
+With $\Delta := s_H - s_L = 2.9957$ and mass $p$ at $s_L$,
+\begin{equation}\label{eq:twopt}
+m_1(p) = p\,s_L + (1-p)s_H, \qquad
+m_2(p) = p\,s_L^{2} + (1-p)s_H^{2}, \qquad
+v(p) = m_2 - m_1^{2} = p(1-p)\Delta^{2},
+\end{equation}
+and by \cref{eq:numq}, with $q_L := q(s_L)$ and $q_H := q(s_H)$,
+\begin{equation}\label{eq:psip}
+\Psi_W(\xi_p) \;=\; \frac{\bar\sigma^{2}}{N}\cdot\frac{p\,q_L + (1-p)q_H}{p(1-p)\,\Delta^{2}} .
+\end{equation}
+Setting $\mathrm{d}\Psi_W/\mathrm{d}p = 0$, with $A := q_H$ and $B := q_L - q_H$ so that the
+numerator is $A + Bp$:
+\[
+B\,p(1-p) - (A+Bp)(1-2p) = 0
+\;\Longleftrightarrow\;
+B p^{2} + 2A p - A = 0
+\;\Longleftrightarrow\;
+p = \frac{-q_H + \sqrt{q_H q_L}}{q_L - q_H},
+\]
+taking the root in $(0,1)$. Rationalizing,
+\begin{equation}\label{eq:pstar}
+\boxed{\;p^{\star} \;=\; \frac{\sqrt{q_H}}{\sqrt{q_L}+\sqrt{q_H}}\;}
+\qquad\text{(valid also at } q_L = q_H\text{, where } p^\star = \tfrac12).
+\end{equation}
+Substituting back, $p^\star q_L + (1-p^\star)q_H = \sqrt{q_Lq_H}$ and
+$p^\star(1-p^\star) = \sqrt{q_Lq_H}/(\sqrt{q_L}+\sqrt{q_H})^{2}$, so
+\begin{equation}\label{eq:psistar}
+\boxed{\;\Psi_W(\xi_{p^\star}) \;=\; \frac{\bar\sigma^{2}}{N}\cdot\frac{\bigl(\sqrt{q_L}+\sqrt{q_H}\bigr)^{2}}{\Delta^{2}}\;}
+\end{equation}
+and the efficiency of an arbitrary $\xi_p$ under criterion $W$ is
+\begin{equation}\label{eq:eff}
+\mathrm{Eff}_W(\xi_p) \;=\; \frac{\Psi_W(\xi_{p^\star})}{\Psi_W(\xi_p)} \;=\; \frac{\bigl(\sqrt{q_L}+\sqrt{q_H}\bigr)^{2}\,p(1-p)}{p\,q_L + (1-p)q_H}.
+\end{equation}
+\Cref{eq:pstar,eq:psistar,eq:eff} are Elfving's two-point weighting; every number in the next
+subsection follows from them, and $\bar\sigma^{2}/N$ cancels from all three.
+
+\subsection{The predictive criterion, computed}\label{sec:toypred}
+
+\Cref{sec:whatpred} says what ``predictive'' means in general. Here is the whole computation
+for this instance, in six steps, with every number.
+
+\paragraph{Step 1 --- what is being predicted.} The time dimension is suppressed, so one
+cell held at charge rate $x$ produces one log-fade reading, and the fitted model predicts
+\begin{equation}\label{eq:yhat}
+\hat y(s) \;=\; \hat a + \hat e\,s, \qquad s = \log(x/x_{\mathrm{ref}}),
+\end{equation}
+the predicted log-fade at charge rate $x$. Since the fade itself is $Q = e^{y}$, the delta
+method gives $\operatorname{Var}(\widehat Q) \approx Q^{2}\operatorname{Var}(\hat y)$: working
+on the log scale means the criterion measures error \emph{relative to the fade} rather than
+in absolute capacity, which is the natural scale for an aging model. It is a \emph{variance}
+on that scale, not a percentage --- see \cref{sec:toyunits}, which is the step that turns one
+into the other. \Cref{sec:toyabs} checks what changes if one insists on absolute capacity.
+
+\paragraph{Step 2 --- the gradient.} $c(s) = \partial\hat y/\partial\theta = (1,s)^{\!\top}$,
+exactly, because the model is linear in $\theta$. No plug-in estimate enters
+(\cref{rem:nolocal}).
+
+\paragraph{Step 3 --- the use distribution.} $\pi$ is taken log-uniform on
+$[x_{\min},x_{\max}]$, i.e.\ $S = \log(X/x_{\mathrm{ref}})$ is uniform on $[s_L,s_H]$ with
+density $1/\Delta$. This is a neutral placeholder: it says ``the model will be used across
+the tested range of charge rates, with no rate favoured''.
+
+\paragraph{Step 4 --- the moments of $\pi$, and $W_{\mathrm{pred}}$.}
+\begin{equation}\label{eq:pimoments}
+\EE_\pi[S] = \frac{s_L+s_H}{2} = -0.804719,
+\qquad
+\EE_\pi[S^{2}] = \frac{1}{\Delta}\!\int_{s_L}^{s_H}\!\! s^{2}\,\mathrm{d}s = \frac{s_H^{3}-s_L^{3}}{3\Delta} = 1.395440,
+\end{equation}
+so $\operatorname{Var}_\pi(S) = 1.395440 - 0.804719^{2} = 0.747868 = \Delta^{2}/12$, as it
+must be for a uniform law, and
+\begin{equation}\label{eq:Wprednum}
+W_{\mathrm{pred}} \;=\; \EE_\pi\bigl[c(S)c(S)^{\!\top}\bigr] \;=\;
+\begin{pmatrix} 1 & \EE_\pi[S] \\ \EE_\pi[S] & \EE_\pi[S^{2}]\end{pmatrix}
+\;=\; \begin{pmatrix} 1 & -0.804719 \\ -0.804719 & 1.395440 \end{pmatrix}.
+\end{equation}
+
+\paragraph{Step 5 --- the criterion, in a form that can be read.} Substituting
+$W = c(s)c(s)^{\!\top}$ into \cref{eq:toypsi} and completing the square,
+$m_2 - 2sm_1 + s^{2} = v + (s-m_1)^{2}$, gives the classical pointwise prediction variance
+\begin{equation}\label{eq:predpoint}
+\operatorname{Var}\bigl(\hat y(s)\bigr) \;=\; c(s)^{\!\top}M(w)^{-1}c(s) \;=\; \frac{\bar\sigma^{2}}{N}\left[1 + \frac{\bigl(s-m_1(w)\bigr)^{2}}{v(w)}\right].
+\end{equation}
+Averaging \cref{eq:predpoint} over $S\sim\pi$ and using
+$\EE_\pi[(S-m_1)^{2}] = (\EE_\pi S - m_1)^{2} + \operatorname{Var}_\pi(S)$:
+\begin{equation}\label{eq:predformula}
+\boxed{\;
+\Psi_{\mathrm{pred}}(w) \;=\; \frac{\bar\sigma^{2}}{N}\left[\,1 \;+\; \frac{\bigl(\EE_\pi[S] - m_1(w)\bigr)^{2} \;+\; \operatorname{Var}_\pi(S)}{\operatorname{Var}_\xi(s)}\,\right] \;}
+\end{equation}
+This is the formula, and all three terms have a meaning:
+\begin{itemize}[leftmargin=2.2em,itemsep=2pt]
+\item the \textbf{1} is the irreducible cost of estimating the level from $N$ cells; no
+design can remove it;
+\item $\bigl(\EE_\pi[S]-m_1(w)\bigr)^{2}$ is a \textbf{miscentring penalty} --- the design's
+centre of mass should sit at the centre of the use distribution, and this is what it costs
+if it does not;
+\item $\operatorname{Var}_\pi(S)/\operatorname{Var}_\xi(s)$ is a \textbf{leverage ratio}: how
+spread out the intended use is, divided by how spread out the experiment is. Extrapolating
+(using the model over a wider range than you tested) makes it large.
+\end{itemize}
+So the predictive criterion says: \emph{centre the design where the model will be used, and
+spread it as wide as the equipment allows.} Nothing else.
+
+\paragraph{Step 6 --- the optimum.} Both instructions are satisfiable here. The widest design
+is the balanced two-point design $\xi_{1/2}$ (\cref{prop:support} with
+$v = \Delta^{2}/4$), and its centre of mass is $m_1 = (s_L+s_H)/2$, which equals
+$\EE_\pi[S]$ because $\pi$ is uniform on the same interval --- so the miscentring term
+vanishes and
+\begin{equation}\label{eq:fourthirds}
+\Psi_{\mathrm{pred}}^{\star} \;=\; \frac{\bar\sigma^{2}}{N}\left[1 + \frac{\Delta^{2}/12}{\Delta^{2}/4}\right] \;=\; \frac{\bar\sigma^{2}}{N}\cdot\frac{4}{3},
+\end{equation}
+\textbf{exactly $4/3$, independent of $x_{\min}$, $x_{\max}$ and $x_{\mathrm{ref}}$}: a
+balanced two-point design has three times the spread of the uniform use distribution it
+serves, so the slope contributes one third on top of the level's one. The same answer follows
+from \cref{eq:pstar,eq:psistar} via $q(s) = (s-\EE_\pi S)^{2} + \operatorname{Var}_\pi(S)$,
+which gives $q_L = q_H = \Delta^{2}/4 + \Delta^{2}/12 = \Delta^{2}/3 = 2.9915$, hence
+$p^\star = \tfrac12$ and $\Psi^\star = 4(\Delta^{2}/3)/\Delta^{2} = 4/3$. Evaluating
+\cref{eq:predformula} at the other two designs gives $1.8743$ and $1.5160$, the numbers in
+the next subsection.
+
+\subsection{What the number means, and what it takes to make it a percentage}\label{sec:toyunits}
+
+$4/3$ is \emph{not} a percentage, and neither is any other entry in the $\Psi$ columns. Three
+separate things have to happen before a percentage appears, and it is worth being explicit
+about each because two of them need inputs the design problem does not contain.
+
+\paragraph{(i) What is actually printed.} \Cref{eq:predformula} has units of
+$\bar\sigma^{2}/N$ --- it is a variance of log-fade. The tables, and
+\texttt{toy\_design.jl}, set $\bar\sigma^{2} = 1$ and $N = 1$, so what they report is the
+dimensionless bracket
+\begin{equation}\label{eq:psihat}
+\widehat\Psi \;:=\; \frac{N}{\bar\sigma^{2}}\,\Psi_{\mathrm{pred}}(w)
+\;=\; 1 + \frac{\bigl(\EE_\pi[S]-m_1\bigr)^{2} + \operatorname{Var}_\pi(S)}{\operatorname{Var}_\xi(s)} ,
+\end{equation}
+a \emph{variance inflation factor}: how many times worse the prediction is than the
+$\bar\sigma^{2}/N$ that estimating a single level would cost. $\widehat\Psi = 4/3$ says
+``one third worse than the best one could ever do with $N$ cells''. That is the right thing
+to optimize, because $\bar\sigma^{2}$ and $N$ multiply every design equally and cannot
+change the ranking --- but it is also why the number carries no units.
+
+\paragraph{(ii) Restore the scale and take a square root.} A variance is not an error; a
+standard deviation is:
+\begin{equation}\label{eq:sdlog}
+\operatorname{SD}\bigl(\hat y\bigr) \;=\; \bar\sigma\sqrt{\widehat\Psi/N}.
+\end{equation}
+This needs two numbers the design problem does not supply: the noise scale $\bar\sigma$ on
+the log-fade scale, and the budget $N$.
+
+\paragraph{(iii) Invoke the delta method, and check it.} $\operatorname{SD}(\hat y)$ is a
+standard deviation of a logarithm; calling it a fractional error uses
+$\log\widehat Q - \log Q \approx (\widehat Q - Q)/Q$, which is a first-order approximation.
+Its error is $e^{\sigma}-1$ against $\sigma$: $1.0\%$ at $\sigma = 0.02$, $5.2\%$ at
+$0.10$, $10.7\%$ at $0.20$, $29.7\%$ at $0.50$. It is safe in the regime below and should be
+re-checked, not assumed, anywhere else.
+
+\paragraph{An illustration, with the input that moves it named.} Nathan's cycle fit has a
+residual SD of $0.00945$ on the relative-capacity scale
+(\texttt{results/c1/d3\_noise.csv}), so at a typical accumulated fade of $10\%$ the log-scale
+noise is $\bar\sigma \approx 0.00945/0.10 = 0.0945$. Then \cref{eq:sdlog} with
+$\widehat\Psi = 4/3$ gives
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+cells $N$ & $12$ & $36$ & $75$ \\
+\midrule
+$\operatorname{SD}(\hat y)$, i.e.\ relative error of the predicted fade & $3.15\%$ & $1.82\%$ & $1.26\%$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{The single unconfirmed input is the typical fade used to convert $\bar\sigma$ to the
+log scale.} At $5\%$ fade instead of $10\%$ the same table reads $6.30\%$, $3.64\%$,
+$2.52\%$ --- double throughout --- and at $15\%$ it reads $2.10\%$, $1.21\%$, $0.84\%$. The
+\emph{design} is unaffected by all of this, since the conversion multiplies every design
+alike; only the headline number moves.
+
+\paragraph{Which percentages in \cref{sec:toy} are real, and which two $\Psi$'s each is a
+ratio of.} Every legitimate percentage here is a ratio of \textbf{one criterion $W$
+evaluated at two different designs} --- never of two criteria. Explicitly:
+\begin{align}
+\text{efficiency, \cref{eq:eff}:}\qquad & \frac{\Psi_W(\xi_{p^\star})}{\Psi_W(\xi_p)}
+&& \text{same }W;\ \ \xi_{p^\star} = \text{the optimum for that }W,\ \xi_p = \text{the design being judged},
+\label{eq:ratio1}\\
+\text{price of insurance, \cref{sec:toydet}:}\qquad & \frac{\Psi_{\mathrm{pred}}(w^\star_\kappa)}{\Psi_{\mathrm{pred}}(w^\star_0)}
+&& \text{same }W = W_{\mathrm{pred}};\ \ \text{the $\kappa$-constrained optimum over the unconstrained one}.
+\label{eq:ratio2}
+\end{align}
+In both, $\bar\sigma^{2}/N$ is a common factor and cancels; no square root is taken and no
+delta method is used, so they are percentages by construction and need none of (i)--(iii).
+
+\paragraph{The ratio that is \emph{not} meaningful.} Two $\Psi$ values under
+\emph{different} $W$ are not comparable at all, because the $W$'s carry different units:
+$\diag(0,1)$ makes $\Psi$ a variance of the exponent $e$, $\diag(1,0)$ a variance of the
+log-amplitude $a$, $W_{\mathrm{pred}}$ a variance of a predicted log-fade. So in the first
+table of \cref{sec:toyopt} the column $\Psi_W(\xi_{p^\star})$ holds $1.0000$, $1.5479$,
+$71315$, $0.4457$ and $1.3333$, and \textbf{those five numbers must not be compared with each
+other}: $71315$ against $0.4457$ is a change of units, not a catastrophe. Only the within-$W$
+ratios \cref{eq:ratio1,eq:ratio2} mean anything, which is why the efficiency table normalizes
+each column to its own optimum. It is only the absolute predictive number that requires the
+three steps above --- the usual asymmetry: comparing two designs under one criterion is
+cheap, saying how good a design is in the world is not.
+
+\subsection{Relative or absolute fade? The one choice that could move this}\label{sec:toyabs}
+
+Step 1 chose to predict $\log$-fade, i.e.\ to weight all conditions equally in
+\emph{relative} error. If instead one wants the variance of the \emph{absolute} capacity
+loss, the delta method puts $Q(s)^{2}$ inside the average,
+\begin{equation}\label{eq:Wabs}
+W_{\mathrm{abs}} \;=\; \EE_\pi\bigl[Q(S)^{2}c(S)c(S)^{\!\top}\bigr],
+\qquad Q(s) = e^{\bar a + \bar e s},
+\end{equation}
+which is \cref{eq:Wprednum} computed under a use density tilted by $e^{2\bar e s}$ --- and
+which, unlike $W_{\mathrm{pred}}$, carries the plug-in estimates $\bar a$ (as a constant
+factor that cancels) and $\bar e$ (which does not).
+
+This is the one place in \cref{sec:toy} where the answer could depend on a pilot number, so
+it is worth the arithmetic. At $\bar e = 0.05$ the tilt across the whole range is
+$e^{2\bar e\Delta} = 1.349$, so the high-rate end is weighted $35\%$ more. The tilted
+moments are $\EE[S] = -0.730043$, $\EE[S^{2}] = 1.277494$, giving $q_L = 3.2174$,
+$q_H = 2.7700$ and, by \cref{eq:pstar}, $p^{\star} = 0.4813$ against $0.5000$.
+
+\textbf{So the absolute-versus-relative choice moves the design by under two percentage
+points of the budget, and costs $0.14\%$ of predictive efficiency.} It is not a live issue in
+this instance, and saying so is the stronger statement. It would become live if the exponent
+were large: the tilt grows as $e^{2\bar e\Delta}$, so at $\bar e = 0.6$ --- the throughput
+exponent's magnitude --- the endpoint weighting ratio is $36$, not $1.35$.
+
+\subsection{The optimal designs, and what each costs the others}\label{sec:toyopt}
+
+Take $\bar e = 0.05$, the pilot value of \cref{sec:toynot}. For $\pi$ take the log-uniform
+distribution over the operating range, i.e.\ $S$ uniform on $[s_L,s_H]$, so that
+$\EE_\pi S = \tfrac12(s_L+s_H) = -0.8047$ and
+$\EE_\pi S^{2} = (s_H^{3}-s_L^{3})/(3\Delta) = 1.3954$, giving
+$W_{\mathrm{pred}} = \bigl(\begin{smallmatrix}1 & -0.8047\\ -0.8047 &
+1.3954\end{smallmatrix}\bigr)$, which involves no estimated quantity at all. Then
+$q(s) = (s+0.8047)^{2} + \Delta^{2}/12$, and since $\EE_\pi S$ is the midpoint of
+$[s_L,s_H]$, $q_L = q_H = \Delta^{2}/4 + \Delta^{2}/12 = \Delta^{2}/3$ exactly --- whence
+$p^\star = \tfrac12$ and, by \cref{eq:psistar},
+$\Psi_{\mathrm{pred}}^{\star} = 4(\Delta^{2}/3)/\Delta^{2} = 4/3$, independently of the
+factor range.
+
+Evaluating $q_L, q_H$ for each $W$ and applying \cref{eq:pstar,eq:psistar}:
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrl@{}}
+\toprule
+Criterion & $q_L = q(s_L)$ & $q_H = q(s_H)$ & $p^\star$ & $\Psi_W(\xi_{p^\star})$ & Design \\
+\midrule
+pi-OED on the amplitude $a$ & $5.3019$ & $0.4805$ & $0.231378$ & $1.00000$ & $23.1\%$ at $0.05$\,C, $76.9\%$ at $1.0$\,C \\
+$A$, exponent coordinates & $6.3019$ & $1.4805$ & $0.326457$ & $1.54787$ & $32.6\%$ / $67.4\%$ \\
+$A$, reciprocal coordinates & $160005.3$ & $160000.5$ & $0.499996$ & $71315.2$ & $50\%$ / $50\%$ \\
+pi-OED on the exponent $e$ & $1.0000$ & $1.0000$ & $0.500000$ & $0.44571$ & $50\%$ / $50\%$ \\
+Predictive & $2.9915$ & $2.9915$ & $0.500000$ & $1.33333$ & $50\%$ / $50\%$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Every entry is \cref{eq:qdef,eq:pstar,eq:psistar} evaluated by hand; the SDP of
+\cref{lst:jump} reproduces them to five digits, so the numerics are a check on the algebra
+rather than a substitute for it. Two rows are worth reading off the formulas. For
+$W=\diag(1,0)$, $q(s) = s^{2}$, so $p^\star = |s_H|/(|s_L|+|s_H|)$ --- which is precisely the
+condition $m_1 = 0$. For $W = \diag(1,\bar e^{\,-4})$, $q(s) = s^{2} + \bar e^{\,-4}$ with
+$\bar e^{\,-4} = 1.6\times10^{5}$ dwarfing $s^{2} \le 5.3$, so $q_L \approx q_H$ and
+$p^\star \to \tfrac12$: the amplitude has been squeezed out of the criterion.
+
+Three distinct designs. Cross-evaluating each under the others' criteria with \cref{eq:eff}:
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{4}{c}{judged by} \\
+\cmidrule(l){2-5}
+design used & pi on $a$ & $A$, exponent & $A$, reciprocal $=$ pi on $e$ & predictive \\
+\midrule
+$\xi_{0.2314}$ (pi on $a$) & $100.0\%$ & $95.2\%$ & $71.1\%$ & $\mathbf{71.1\%}$ \\
+$\xi_{0.3265}$ ($A$, exponent) & $96.1\%$ & $100.0\%$ & $88.0\%$ & $\mathbf{88.0\%}$ \\
+$\xi_{0.5000}$ ($A$, reciprocal) & $77.6\%$ & $89.3\%$ & $100.0\%$ & $\mathbf{100.0\%}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Why the entries are not all $100\%$, given that each design \emph{was} minimized.}
+Each row was minimized --- but for the criterion naming that row, not for the criterion
+naming the column. By \cref{eq:ratio1} an entry equals $1$ exactly when the row's $W$ and the
+column's $W$ coincide, which is the diagonal and nothing else: there the numerator and
+denominator of \cref{eq:eff} are literally the same number, so $100\%$ is a tautology and
+carries no numerical content. Every off-diagonal entry is a design that was never minimized
+for the criterion judging it, so it can only lose, and \emph{how much it loses is the
+content of this section}: it is the cost of optimizing the wrong functional.
+(\Cref{sec:toyopt} has three rows and four columns because $\xi_{0.5}$ is simultaneously
+optimal for three of the five criteria --- $A$ in reciprocal coordinates, pi on $e$, and
+predictive --- so those three columns coincide, as noted in \cref{sec:toyW}.)
+These percentages come from the closed form \cref{eq:eff}, not from the solver, and
+\cref{sec:toynot} shows the solver would in any case agree with it far below the $0.1\%$ they
+are quoted to.
+
+\noindent Read the last column. \textbf{Switching from exponent to reciprocal coordinates ---
+a purely notational act, no new data, no new model --- moves the design from $88\%$ to
+$100\%$ predictive efficiency, and pi-OED on the amplitude costs $29\%$.} The direction is
+worth noticing: the reciprocal coordinates happen to be \emph{better} here. The claim is not
+that one parameterization is wrong; it is that the parameterization is choosing $W$, nobody
+checked which $W$ was wanted, and the answer moved by a quarter of the budget.
+
+\subsection{Four concrete failure modes}
+
+\paragraph{(a) pi-OED on the amplitude has a flat optimum containing a useless design.}
+With $W = \diag(1,0)$, \cref{eq:toypsi} gives $\Psi = m_2/(m_2 - m_1^2) \ge 1$, with equality
+\emph{iff} $m_1 = 0$. Every design centred at the reference rate attains the optimum ---
+including the one-point design $\delta_{x_{\mathrm{ref}}}$, which puts all $N$ cells at
+$0.5$\,C and learns nothing whatever about $e$. The criterion cannot tell it apart from the
+two-point design $\xi_{0.2314}$, which estimates $e$ perfectly well. A numerical optimizer
+over the simplex will return an arbitrary point of that flat set, and which point depends on
+the starting guess --- which is what a softmax parameterization with random restarts
+(\texttt{Designs.jl}) will do. Moreover the optimum is centred on $x_{\mathrm{ref}}$, a
+constant chosen for convenience: \textbf{move \texttt{CCH\_REF} from $0.5$ to $0.2$ and every
+cell moves with it.}
+
+\paragraph{(b) The reciprocal weight silently deletes a parameter from the objective.}
+$A$-optimality in reciprocal coordinates weights the exponent block by
+$\bar e^{\,-4} = 1.6\times10^5$ against $1$ for the amplitude. The amplitude term is then $5$
+orders of magnitude below the exponent term, so the ``two-parameter'' criterion \emph{is}
+single-parameter $c$-optimality for $e$, to four significant figures ($p^\star = 0.499996$
+against exactly $0.5$). This is not a small perturbation of $A$-optimality; it is a different
+problem wearing the same name. With two targeted parameters --- which is the real cycle arm
+--- the effect is a reweighting rather than a deletion: the published $\theta_2 = 19.05$,
+$\theta_3 = -12.81$ correspond to pilot exponents $\bar e_2 = 0.0525$, $\bar e_3 = -0.0781$,
+so reciprocal coordinates weight the two targets $(\bar e_3/\bar e_2)^4 = 4.89$ to $1$ where
+exponent coordinates weight them $1$ to $1$.
+
+\paragraph{(c) ``Target the parameter with the largest relative SD'' targets whichever
+parameter is closest to zero.} Relative standard deviation carries the parameter value in
+its denominator, so it is large exactly when the parameter is small --- that is, when the
+factor has almost no effect. The rule is applied to the overbarred quantities, so it reads
+$\mathrm{RSD}(\bar e) = \mathrm{SD}(\hat e)/|\bar e|$. In the instance, with the balanced
+design:
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+pilot exponent $\bar e$ & $0.50$ & $0.20$ & $0.10$ & $0.05$ & $0.02$ \\
+$\mathrm{RSD}(\bar e)/\mathrm{RSD}(\bar a)$ & $3.5$ & $8.8$ & $17.6$ & $35.2$ & $88.1$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The rule selects $e$ in every column, and the more irrelevant the charge rate is, the more
+decisively it does so. That is the cycle arm: the targeted $C$-rate pilot exponents are
+$0.029$ and $-0.063$ while the throughput exponent, which actually drives the response, is
+$0.574$.
+
+And relative SD is not invariant to re-centring, which is also a free modelling choice. In
+Nathan's calendar fit $\bar\theta_2 = 0.5674$ with Fisher SD $0.0722$, so
+$\mathrm{RSD} = 12.7\%$ against $4.74\%$ for $\bar\theta_0$. Re-express the time exponent as
+its deviation from the textbook square-root law, $d = \theta_2 - \tfrac12$, whose pilot value
+is $\bar d = 0.0674$ --- same model, same data, same predictions, same standard error --- and
+$\mathrm{RSD}(\bar d) = 107\%$, a factor of $8.4$. \textbf{A substitution that changes nothing
+observable changes which parameter the campaign targets, and therefore the whole stage-2
+design.}
+
+\paragraph{(d) The Bayesian version of the reciprocal criterion does not exist.}
+This is the step where the overbar stops being cosmetic. Everywhere above, $\bar e$ was one
+number; \cref{eq:main} refuses to treat it that way and replaces it by a prior $\rho$ for the
+unknown $e$, drawn from the pilot bootstrap. In reciprocal coordinates the criterion carries
+the factor $e^{-4}$, and
+\[
+\EE_\rho\bigl[e^{-4}\bigr] = \int \frac{\rho(e)}{e^{4}}\,\mathrm{d}e = +\infty
+\qquad\text{for any prior density }\rho\text{ with }\rho(0)>0 .
+\]
+This is not an edge case here: Nathan's pilot gives $\bar e_2 = 0.0291$ with Fisher SD
+$0.0232$, so zero is $1.25$ standard errors away and no reasonable pilot prior excludes it. A
+Monte Carlo ``estimate'' behaves exactly as a divergent integral should --- the sample mean of
+$e^{-4}$ over a seeded normal prior is $3.2\times10^{26}$ at $n=10^3$, $3.2\times10^{25}$ at
+$n=10^4$, $3.2\times10^{24}$ at $n=10^5$ (falling as $1/n$, the signature of one dominating
+draw), then jumps to $1.5\times10^{25}$ at $n=10^6$. The maximin version is $+\infty$ for the
+same reason. \textbf{So the robustness machinery of \cref{eq:main} cannot even be
+\emph{written down} in the published coordinates}, which is a sharper objection than
+\cref{prop:invar} and settles the choice: use the predictive criterion.
+
+\subsection{Detectability, on the same instance}\label{sec:toydet}
+
+Let the discrepancy be curvature in $s$ --- a term the power law cannot produce, and the
+natural stand-in for the knee Nathan found in the cycle arm. The model becomes
+\begin{equation}\label{eq:toy3}
+y \;=\; a + e\,s + \gamma\,s^{2} + \varepsilon,
+\qquad g_3(s) = \bigl(1,\,s,\,s^{2}\bigr)^{\!\top},
+\end{equation}
+with $\gamma$ a third \emph{unknown} parameter maintained at $0$. Exactly as in
+\cref{eq:toyMlin}, the augmented information matrix is linear in $w$ and depends on it only
+through the moments \cref{eq:moments}, now up to order four:
+\begin{equation}\label{eq:M3}
+M_3(w) \;=\; \frac{N}{\bar\sigma^{2}}\sum_c w_c\, g_3(s_c)g_3(s_c)^{\!\top}
+\;=\; \frac{N}{\bar\sigma^{2}}\begin{pmatrix} 1 & m_1 & m_2 \\ m_1 & m_2 & m_3 \\ m_2 & m_3 & m_4 \end{pmatrix}.
+\end{equation}
+Write $M_3 = \bigl(\begin{smallmatrix} M & b \\ b^{\!\top} & m_4\end{smallmatrix}\bigr)$ with
+$M$ the $2\times2$ block of \cref{eq:toyM} and $b = (m_2,m_3)^{\!\top}$. The information
+about the discrepancy after profiling out $\theta$ is the Schur complement
+\begin{equation}\label{eq:Sdef}
+S(w) \;=\; m_4 - b^{\!\top}M^{-1}b
+\;=\; \frac{\det M_3(w)}{\det M(w)},
+\end{equation}
+the second equality being the determinant identity
+$\det M_3 = \det M \cdot (m_4 - b^{\!\top}M^{-1}b)$. Note that $\kappa$ is a \emph{chosen}
+floor, not an estimated quantity: sweeping it asks a question, it does not fit anything.
+
+\begin{proposition}[Two-point designs are exactly blind]\label{prop:blind}
+If $\xi$ is supported on $k$ distinct points then $\operatorname{rank} M_3 \le k$. In
+particular every optimal design of \cref{prop:support} has $k=2$, hence $\det M_3 = 0$ and,
+by \cref{eq:Sdef}, $S(\xi) = 0$.
+\end{proposition}
+\begin{proof}
+$M_3 = G^{\!\top}\!\operatorname{diag}(w)G$ with $G$ the $k\times3$ matrix whose rows are
+$g_3(s_i)$, so $\operatorname{rank}M_3 \le \operatorname{rank}G \le k = 2 < 3$.
+\end{proof}
+
+\noindent \emph{The design that is optimal under the maintained model is exactly blind to the
+alternative it should be guarded against} --- not approximately, identically.
+
+For a design on three points $s_1<s_2<s_3$ with masses $p_1,p_2,p_3$, Cauchy--Binet gives
+$\det M_3 = p_1p_2p_3\,V^{2}$ with $V = \prod_{i<j}(s_j-s_i)$ the Vandermonde determinant, so
+by \cref{eq:Sdef}
+\begin{equation}\label{eq:S3}
+S(\xi) \;=\; \frac{N}{\bar\sigma^{2}}\cdot\frac{p_1p_2p_3\,V^{2}}{\operatorname{Var}_\xi(s)} .
+\end{equation}
+At $s_2$ the log-midpoint and masses $(\tfrac14,\tfrac12,\tfrac14)$, $V = 6.7212$ and
+$\operatorname{Var}_\xi(s) = 1.1218$, giving $S = 0.03125\times45.175/1.1218 = 1.2584$ ---
+which is the $\kappa_{\max}$ the solver reports, to five digits.
+
+Imposing $S(\xi) \ge \kappa$ and minimizing the predictive criterion of the maintained model
+gives the compromise plan --- and a third stress level appears on its own:
+
+\begin{center}\small
+\begin{tabular}{@{}rrrrl@{}}
+\toprule
+$\kappa$ & $\Psi_{\mathrm{pred}}$ & price & efficiency & design (charge rate : fraction of cells) \\
+\midrule
+$0$ & $1.3333$ & $1.000$ & $100.0\%$ & $0.050{:}0.500$, \quad\qquad\qquad\ \ $1.000{:}0.500$ \\
+$0.05$ & $1.3367$ & $1.003$ & $99.7\%$ & $0.050{:}0.495$, $0.224{:}0.010$, $1.000{:}0.495$ \\
+$0.20$ & $1.3478$ & $1.011$ & $98.9\%$ & $0.050{:}0.479$, $0.224{:}0.041$, $1.000{:}0.479$ \\
+$0.40$ & $1.3651$ & $1.024$ & $97.7\%$ & $0.050{:}0.456$, $0.224{:}0.087$, $1.000{:}0.456$ \\
+$0.60$ & $1.3868$ & $1.040$ & $96.1\%$ & $0.050{:}0.431$, $0.224{:}0.138$, $1.000{:}0.431$ \\
+$0.70$ & $1.4001$ & $1.050$ & $95.2\%$ & $0.050{:}0.417$, $0.224{:}0.167$, $1.000{:}0.417$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The maximum achievable curvature information is $\kappa_{\max} = 1.2584$, at the $25/50/25$
+design on $\{0.050,\,0.224,\,1.000\}$. The new point sits at $x = 0.224$\,C, which is
+$\sqrt{x_{\min}x_{\max}} = \sqrt{0.05 \times 1.0} = 0.2236$ --- the geometric mean of the
+range, i.e.\ the midpoint in the design coordinate $s$, exactly where a quadratic is best
+detected. It is worth noting what this point does \emph{not} depend on: no overbarred
+quantity enters, so the validation level is where it is for structural reasons, and a pilot
+error in $\bar e$ cannot move it.
+
+Two things to take from the table. First, \textbf{the third stress level is derived, not
+postulated}: Lim and Yum add it by judgement, and here it falls out of one scalar constraint.
+Second, \textbf{the insurance is nearly free}: $4.1\%$ of the cells at the validation point
+buy $16\%$ of the maximum attainable detection power for a $1.1\%$ efficiency loss, and
+$13.8\%$ of the cells buy $48\%$ of it for $4.0\%$. The frontier is very flat at the origin,
+which is the whole argument for compromise designs and is exactly what RQ3 should report.
+
+\subsection{The same instance as a JuMP model}
+
+\Cref{lst:jump} is the program of \cref{eq:main} for this instance, and it produces the table
+above. The names follow \cref{sec:toynot} exactly: \texttt{w} and \texttt{u} are the decision
+variables, \texttt{ebar} would be the only plug-in estimate (and does not appear, by
+\cref{rem:nolocal}), and the \texttt{const}s at the top are the fixed constants. It runs
+against the JuMP and SCS versions already in the Julia depot on \texttt{mbp24}; the file is
+\texttt{MIHAI/toy\_design.jl}.
+
+\begin{lstlisting}[style=jl,caption={The instance as an SDP. Fixed constants, candidate
+conditions, per-cell information, the design \texttt{w}, the epigraph variables \texttt{u},
+and the detectability LMI.},label={lst:jump},float=htbp]
+using JuMP, SCS, LinearAlgebra, Printf
+
+# FIXED CONSTANTS (chosen or given; no estimation)
+const X_REF = 0.5                     # modelling choice: CCH_REF in julia/src/StroeblModels.jl
+const XMIN, XMAX = 0.05, 1.0          # equipment range of the charge rate, C
+
+xs = exp.(range(log(XMIN), log(XMAX); length = 81))   # candidate conditions
+ss = log.(xs ./ X_REF)                                # design coordinate s
+sL, sH = ss[1], ss[end]
+
+g2(s) = [1.0, s]                      # gradient of the mean w.r.t. theta = (a, e)
+g3(s) = [1.0, s, s^2]                 # augmented with the discrepancy gamma
+M2c = [g2(s) * g2(s)' for s in ss]    # per-cell information; sigbar^2 = 1 and N = 1 cancel
+M3c = [g3(s) * g3(s)' for s in ss]
+
+# use distribution pi = log-uniform on [XMIN, XMAX];   W = E_pi[ g2 g2' ]
+W = [1.0            (sL + sH) / 2
+     (sL + sH) / 2  (sH^3 - sL^3) / (3 * (sH - sL))]
+L = Matrix(cholesky(Symmetric(W)).L)  # tr(M^-1 W) = sum_k L[:,k]' M^-1 L[:,k]
+
+Eg = zeros(3, 3); Eg[3, 3] = 1.0      # selects the discrepancy block
+
+function design(kappa)                # kappa: the chosen detectability floor
+    m = Model(SCS.Optimizer); set_silent(m)
+    @variable(m, w[1:length(ss)] >= 0)                 # DECISION: the design
+    @constraint(m, sum(w) == 1)
+    M2 = sum(w[c] * M2c[c] for c in eachindex(ss))
+    M3 = sum(w[c] * M3c[c] for c in eachindex(ss))
+    @variable(m, u[1:2])                               # DECISION: epigraph variables
+    for k in 1:2
+        @constraint(m, [M2 L[:, k]; L[:, k]' u[k]] in PSDCone())  # u[k] >= L[:,k]' M2^-1 L[:,k]
+    end
+    kappa > 0 && @constraint(m, M3 .- kappa .* Eg in PSDCone())   # lambda_min(S(w)) >= kappa
+    @objective(m, Min, sum(u))                         # = tr(M2^-1 W), predictive variance
+    optimize!(m)
+    return value.(w), objective_value(m)
+end
+\end{lstlisting}
+
+\subsection{What transfers to the campaign}
+
+The instance is two parameters on an interval, but nothing in it is special to that. Four
+statements carry over unchanged to \cref{eq:main} with $p+q \approx 8$ and a five-dimensional
+factor space:
+
+\begin{enumerate}[leftmargin=2.2em,itemsep=2pt]
+\item The criterion is $\tr(M^{-1}W)$ and the parameterization picks $W$. Pick $W$ on purpose,
+from a stated use distribution, and the question of coordinates disappears.
+\item A design optimal for the maintained model is typically blind to the alternatives: if
+the support has fewer points than the augmented model has parameters, $S = 0$ identically.
+The twelve cycle pi-OED test points occupy \emph{four} distinct conditions in a five-factor
+space, so this is not a hypothetical.
+\item The detectability floor produces the extra stress level by itself, and the first few
+percent of the budget buy most of the available power.
+\item ``Target the most uncertain parameter'' is a rule that selects the least consequential
+one. Replace it with a target that has physical content.
+\item The overbar discipline of \cref{sec:toynot} is worth keeping in the real problem,
+where it is harder and matters more. There, unlike here (\cref{rem:nolocal}), the information
+matrix itself carries $\bar\theta$, so \emph{every} criterion is a plug-in criterion and the
+Bayesian or maximin layer of \cref{eq:main} is doing real work rather than guarding one
+weight. A practical test when reading any design calculation: mark every overbarred symbol,
+then ask what the pilot standard error on it is and whether the design would change over
+that range. For $\bar e_2$ in the cycle arm the answer is that the criterion does not even
+have a finite expectation.
+\end{enumerate}
+
+% =====================================================================
+\section{The admissibility certificate}\label{sec:cert}
+
+Stroebl et al.\ ask for ``a checklist of when optimal design is safe''. A checklist of
+thresholds on $D_1,D_2,D_3$ is a heuristic. The formulation supplies something better: a
+verifiable inequality. Let $w_0$ be the non-model-based control design (grid or Latin
+hypercube) at the same budget, $\hat\Theta_{1-\alpha}$ a confidence region from the pilot,
+$\Db_{\hat\rho}$ a discrepancy class calibrated on pilot residuals, and
+$\Psi$ the criterion of \cref{eq:main} including the bias contributed through
+\cref{eq:drift}. Say the design $w^\star$ is \emph{certified at margin $m$} if
+\begin{equation}\label{eq:cert}
+\sup_{\theta\in\hat\Theta_{1-\alpha},\;\delta\in\Db_{\hat\rho}} \Psi\bigl(w^\star;\theta,\delta\bigr)
+\;\;\le\;\; (1-m)\;\Psi\bigl(w_0;\hat\theta,0\bigr).
+\end{equation}
+If no feasible $w$ of \cref{eq:main} satisfies \cref{eq:cert}, model-based design is not
+admissible for this target at this budget, and the honest recommendation is the control
+design. This is the deliverable, and it is a theorem-shaped object rather than a table of
+cut-offs.
+
+\paragraph{$D_1$--$D_3$ are then recovered as cheap sufficient conditions for failure.}
+Each becomes a one-line certificate test, which is what makes them worth computing:
+\begin{center}
+\small
+\begin{tabular}{@{}llp{7.4cm}@{}}
+\toprule
+Diagnostic & Role in \cref{eq:cert} & What it certifies \\
+\midrule
+$D_1$ sloppiness & amplification factor in \cref{eq:drift} & If $c$ lies in the small-eigenvalue subspace, $M(w)^{-1}c$ is large for every feasible $w$, so the worst case cannot be made small: \cref{eq:cert} is infeasible. Cycle target: $99.81\%$. \\
+$D_2$ support & size of $\delta_c$ at $\mathrm{supp}(w)$ & Bounds $\hat\rho$ \emph{at the proposed points}. \\
+$D_3$ noise & calibration of $V$ in \cref{eq:V} & Sets $\tau$, hence $M_c$ and $D_4$. \\
+$D_4$ \cref{eq:D4} & naive-vs-cluster ratio & If small, \cref{eq:pi} was solved in the wrong metric. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{This resolves Nathan's one negative result.} He reports that $D_2$ fails to
+separate the two sub-studies: lack of fit is rejected in both
+($p = 3.7\times10^{-17}$ calendar, $1.0\times10^{-139}$ cycle). Of course it is --- the model
+is wrong \emph{everywhere}. But \cref{eq:cert} never asks whether the model is globally
+adequate; it asks whether $\delta$ is small \emph{on the support of the design being
+proposed}, which is a property of the design, not of the model.
+\textbf{$D_2$ should be a feasible set for $w$, not a go/no-go test on the model.} Under that
+reading his own support numbers do separate: the calendar pi-OED points sit at an interior
+condition bracketed by pilot data, the twelve cycle points sit at an untested corner with no
+pilot condition within radius $0.25$ and prediction leverage up to $1.94$ times the largest
+pilot leverage. The diagnostic was right; the question it was asked was wrong.
+
+% =====================================================================
+\section{What this says to do, in order}
+
+\begin{enumerate}[leftmargin=2.2em,itemsep=3pt]
+\item \textbf{Pin the parameterization} against Eqs.~(18) and (21) of the source. Everything
+in \cref{sec:invar} is contingent on it, and so is the reproduction.
+\item \textbf{Carry the random effect into the design module.} Replace $J^{\!\top}J/\sigma^2$
+in \texttt{CalendarModel.fim} with \cref{eq:Mcell}; calibrate $\tau$ from the replicate
+spread. Compute $D_4$ for both sub-studies. This is a day's work and may by itself explain
+the calendar/cycle split.
+\item \textbf{Re-pose the optimizer as the SDP \cref{eq:main}} ($\kappa=0$ first, to confirm
+it reproduces the current softmax answer).
+\item \textbf{Sweep $\kappa$} to trace the efficiency-versus-robustness frontier; the price of
+insurance is $\Psi(w^\star_\kappa)/\Psi(w^\star_0)$. This is RQ3, and it is now one parameter
+sweep rather than three separate formulations.
+\item \textbf{Evaluate \cref{eq:cert}} retrospectively on the Stroebl pilot for both arms.
+That is RQ1, and the answer is a feasibility status, not a threshold.
+\end{enumerate}
+
+\paragraph{Modelling choices that are genuinely open, and are Nathan's to make.}
+(i) The use distribution $\pi$ in \cref{eq:pred} --- a warranty condition, or a spread over
+field conditions; it must be stated, since the predictive criterion is only as defensible as
+$\pi$. (ii) The discrepancy class: a finite model family is honest and computable, an RKHS
+ball is more general and needs a kernel and $\rho$. (iii) Whether the RPT schedule joins $w$
+as a design variable --- \cref{prop:sat} implies its marginal value saturates, so there is a
+real optimal split between more cells and more check-ups under a cost model, and no battery
+study has computed it.
+
+\paragraph{One caveat, stated where it cannot be quoted away.} Every number in this note is
+read from Nathan's committed result files; none of the structure here has been run. The input
+that would move the conclusions most is $\tau$: \cref{prop:sat}, $D_4$ and the whole
+cells-versus-check-ups argument scale with $\tau^2\|\mu\|^2/\sigma^2$. His two estimates
+differ by a factor of six ($\hat\tau = 0.21$ under the per-SoC mean structure, $0.036$ under
+the saturated one, the gap being absorbed condition-level misfit). At $\hat\tau = 0.21$ the
+saturation effect dominates everything; at $0.036$ it is a moderate correction. Calibrating
+$\tau$ against the saturated mean structure, not the per-SoC one, is the first number to get
+right.
+
+\end{document}
