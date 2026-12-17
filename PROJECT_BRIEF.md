@@ -111,11 +111,28 @@ early part of each as "Round 1".
 
 Each item is a general question first, then my situation.
 
-1. **Confidence intervals with few clusters.**
-   *Nonlinear regression, repeated measurements on about 30 units, 3 units per condition, model possibly
-   wrong. Which interval method would you trust?*
-   Mine: Fisher 50%, cluster bootstrap 82%, random effects 92% (only if model right). I lean toward a
-   cluster-robust sandwich variance with a wild bootstrap.
+1. **Which error bars to trust when the data are grouped and the groups are few.**
+
+   *The data structure.* 33 cells. Each cell is measured about 5 times over a year, so 165 numbers in
+   total. But the 5 measurements on one cell are not independent: a cell that ages a bit faster than its
+   neighbours is faster at every measurement. So the real sample size is closer to 33 than to 165. And the
+   33 cells are spread over 11 conditions, so only 3 cells per condition.
+
+   *The problem.* I fit a nonlinear regression (7 parameters) and want a 95% confidence interval for each
+   parameter. I checked by simulation, with the truth known, how often each method's interval contains it:
+
+   | Method | What it assumes | Actual coverage (should be 95%) |
+   | --- | --- | --- |
+   | Standard least-squares formula (Fisher information) | all 165 numbers independent | about 50% |
+   | Bootstrap, resampling whole cells | nothing, but only 3 cells per condition to resample | about 82% |
+   | Random-effects model (one random effect per cell) | the regression formula is correct | about 92%, but unreliable (70-100%) when the formula is wrong |
+
+   *The question.* With this few groups, and a regression formula that I know is somewhat wrong, is there
+   a method you would recommend? In particular:
+   - Is a cluster-robust ("sandwich") variance, or a wild bootstrap that flips residual signs per cell,
+     the right tool here, or do they also break down with about 30 clusters?
+   - Or is the honest answer that no method reaches 95% at this sample size, and the thesis should say
+     so and report how far off each one is?
 
 2. **What "coverage" means under a wrong model.**
    *If the model is misspecified, should an interval be judged against the best-fitting parameter of the
