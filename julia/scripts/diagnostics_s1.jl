@@ -18,6 +18,7 @@
 #
 # Usage (repo root): julia --project=julia julia/scripts/diagnostics_s1.jl
 # Outputs in results/c1/: d1_spectra.csv, d1_parameters.csv, d2_fit_stats.csv, d2_support.csv, d3_noise.csv,
+#                         d4_cluster_ratio.csv,
 #                         fig_c1_spectra.png, fig_c1_support.png
 
 include(joinpath(@__DIR__, "..", "src", "ThesisOED.jl"))
@@ -35,22 +36,46 @@ function relative_fim(J, theta, sigma2)
     return Symmetric((J * S)' * (J * S) ./ sigma2)
 end
 
+"""
+D1 table for one fitted model.
+
+Two coordinate systems are reported, because the sloppiness spectrum depends on how parameters are scaled:
+  relative     columns of J scaled by |theta_j| (not meaningful for a parameter already on a log scale, or
+               near zero);
+  correlation  columns scaled by the Fisher SD of each parameter, so the information matrix becomes the inverse
+               correlation matrix; invariant to any rescaling or monotone reparameterization of single
+               parameters (to first order), including theta -> 1/theta.
+`vif` is the variance inflation factor C_jj * M_jj >= 1: how much the variance of parameter j is inflated by
+having to estimate the others. It is the scale-free identifiability number.
+"""
 function d1_table(tag, names, J, theta, sigma2)
     Mr = relative_fim(J, theta, sigma2)
     e = eigen(Mr)
     lam, V = e.values, e.vectors               # ascending
     kmin = 1
     Minv = inv(Mr)
+    # correlation coordinates
+    M = Symmetric(J' * J ./ sigma2)
+    C = inv(M)
+    sd = sqrt.(diag(C))
+    Mc = Symmetric(Diagonal(sd) * M * Diagonal(sd))
+    ec = eigen(Mc)
+    lamc, Vc = ec.values, ec.vectors
     spectra = DataFrame(model=tag, k=1:length(lam), log10_eigenvalue=log10.(max.(lam, 1e-300)),
-                        log10_rel_to_max=log10.(max.(lam, 1e-300) ./ lam[end]))
+                        log10_rel_to_max=log10.(max.(lam, 1e-300) ./ lam[end]),
+                        log10_rel_to_max_corr=log10.(max.(lamc, 1e-300) ./ lamc[end]))
     rows = DataFrame(model=String[], param=String[], estimate=Float64[], fim_rel_sd=Float64[],
-                     share_sloppiest_direction=Float64[], loading_on_sloppiest=Float64[])
+                     share_sloppiest_direction=Float64[], loading_on_sloppiest=Float64[],
+                     share_sloppiest_corr=Float64[], vif=Float64[])
     for j in eachindex(names)
         var_j = Minv[j, j]
         contrib = [V[j, k]^2 / lam[k] for k in eachindex(lam)]
-        push!(rows, (tag, names[j], theta[j], sqrt(var_j), contrib[kmin] / sum(contrib), V[j, kmin]^2))
+        contrib_c = [Vc[j, k]^2 / lamc[k] for k in eachindex(lamc)]
+        push!(rows, (tag, names[j], theta[j], sqrt(var_j), contrib[kmin] / sum(contrib), V[j, kmin]^2,
+                     contrib_c[kmin] / sum(contrib_c), C[j, j] * M[j, j]))
     end
-    @printf("[%s] condition number %.3g, sloppiness log10(lmax/lmin) = %.2f\n", tag, lam[end] / lam[1], log10(lam[end] / lam[1]))
+    @printf("[%s] sloppiness log10(lmax/lmin): relative coordinates %.2f, correlation coordinates %.2f\n", tag,
+            log10(lam[end] / lam[1]), log10(lamc[end] / lamc[1]))
     return spectra, rows
 end
 
@@ -98,16 +123,18 @@ end
 
 # ---------------------------------------------------------------- calendar S1
 
-Dc_pub = load_calendar(PQ; stage=1, sampling="FF", soc_max=0.8)      # published model: SoC 1.0 excluded
+# Published-form fits use the paper's convention (entry-test reference); SoC 1.0 excluded as in the paper
+Dc_pub = load_calendar(PQ; stage=1, sampling="FF", soc_max=0.8, reference=:entry)
 Dc_all = load_calendar(PQ; stage=1, sampling="FF")
 fl_cpub = fit_nls(Dc_pub, [log(0.05), 4000.0, 1.2, 0.6]; model=fade_cal_pub)
 fl_csoc = fit_nls(Dc_all, vcat(log(0.02), 30.0, zeros(length(Dc_all.levels)), 0.6))
-fs_cpub = fit_nls(Dc_pub, vcat(fill(log(0.02), length(Dc_pub.conds)), 0.6); model=fade_saturated)
+# rate-scale saturated model: two conditions have negative mean loss under the entry-test reference
+fs_cpub = fit_nls(Dc_pub, vcat(fill(0.02, length(Dc_pub.conds)), 0.6); model=fade_saturated_lin)
 fs_call = fit_nls(Dc_all, vcat(fill(log(0.02), length(Dc_all.conds)), 0.6); model=fade_saturated)
 
 # ---------------------------------------------------------------- cycle S1
 
-Dz = load_cycle(PQ; stage=1, sampling="cLH")
+Dz = load_cycle(PQ; stage=1, sampling="cLH", reference=:entry)
 th_z0 = [log(0.03), 1300.0, 1.0, 0.2, 0.1, 1.0, 0.6]
 fl_zpub = fit_nls(Dz, th_z0; model=fade_cyc_pub)
 fl_zred = fit_nls(Dz, [log(0.03), 1300.0, 1.0, 1.0, 0.6]; model=fade_cyc_reduced)
@@ -181,9 +208,9 @@ end
 support = DataFrame(arm=String[], s2b_condition=String[], min_dist_to_S1=Float64[], n_S1_within_0p25=Int[],
                     leverage_ratio=Float64[])
 for (armname, D1, fl, model, loader, normf, builder, sched) in (
-        ("calendar", Dc_pub, fl_cpub, fade_cal_pub, () -> load_calendar(PQ; stage=2, sampling="pi"), norm_cal,
+        ("calendar", Dc_pub, fl_cpub, fade_cal_pub, () -> load_calendar(PQ; stage=2, sampling="pi", reference=:entry), norm_cal,
          (row, s) -> cell_design_calendar(row[1], row[2], s; levels=Dc_pub.levels), rpt_schedule(Dc_pub; time=:t)),
-        ("cycle", Dz, fl_zpub, fade_cyc_pub, () -> load_cycle(PQ; stage=2, sampling="pi"), norm_cyc,
+        ("cycle", Dz, fl_zpub, fade_cyc_pub, () -> load_cycle(PQ; stage=2, sampling="pi", reference=:entry), norm_cyc,
          cell_design_cycle, rpt_schedule(Dz; time=:efc)))
     D2b = try loader() catch e; @warn "no S2b data for $armname: $e"; nothing end
     D2b === nothing && continue
@@ -210,6 +237,29 @@ if nrow(support) > 0
     axislegend(ax; position=:lt)
     save(joinpath(OUT, "fig_c1_support.png"), fig; px_per_unit=2)
 end
+
+# ---------------------------------------------------------------- D4: naive vs cluster-level information
+
+# D4(c) = c' (sum_j G_j / sigma^2)^-1 c  /  c' (sum_j M_j)^-1 c  in (0, 1]: the factor by which the row-level
+# Fisher information overstates what is known about a target c once the cell random effect is accounted for
+# (Eq. (D4) of MIHAI/oed_formulation.tex). tau is taken from two mixed fits, because the two differ by a large
+# factor: the model's own mixed fit (tau absorbs condition-level misfit) and the saturated mean structure
+# (tau is cell-to-cell variation only). The second is the calibration to trust.
+d4 = DataFrame(arm=String[], tau_source=String[], sigma=Float64[], tau=Float64[], param=String[], D4=Float64[])
+for (armname, D, fl, model, names, sat_model, sat0, targets) in (
+        ("calendar", Dc_pub, fl_cpub, fade_cal_pub, cal_pub_names(), fade_saturated_lin, fs_cpub.theta, [2]),
+        ("cycle", Dz, fl_zpub, fade_cyc_pub, cyc_pub_names(), fade_cyc_saturated, fs_z.theta, [4, 5]))
+    for (src, mm) in (("own model", fit_mixed(D, fl.theta; model=model)), ("saturated", fit_mixed(D, sat0; model=sat_model)))
+        naive = inv(fim_cluster(D, fl.theta; model=model, sigma2=mm.sigma^2, tau2=0.0))
+        clust = inv(fim_cluster(D, fl.theta; model=model, sigma2=mm.sigma^2, tau2=mm.tau^2))
+        for j in eachindex(names)
+            push!(d4, (armname, src, mm.sigma, mm.tau, names[j] * (j in targets ? " (OED target)" : ""), naive[j, j] / clust[j, j]))
+        end
+        @printf("[D4 %s, tau from %s] sigma=%.5f tau=%.4f\n", armname, src, mm.sigma, mm.tau)
+    end
+end
+CSV.write(joinpath(OUT, "d4_cluster_ratio.csv"), d4)
+println(d4)
 
 # ---------------------------------------------------------------- D3
 

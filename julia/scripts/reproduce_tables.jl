@@ -1,107 +1,143 @@
 # Reproduction of Stroebl et al. (2026) Tables D.2 and D.3: published model forms, three data cases each,
-# MLE (= NLS) point estimates, blockwise (cell-level) bootstrap SDs, and FIM relative SDs (their Figs. 4 and 6).
+# NLS point estimates, and the standard deviation of every parameter under several uncertainty methods.
 #
-# Known differences from the paper, to be documented next to any discrepancy:
-#   * amplitude is free (see StroeblModels), so only the exponents theta0, theta1 (= 1/p1), theta2, ... are
-#     compared; theta1 and its SD come from the delta method on p1;
-#   * capacity is relative to the first regular check-up, not to the entry test, and only CU/exCU rows are used;
-#   * the paper removed 48 of 1876 (calendar) and ~48 of ~1876 (cycle) outlier points by the dataset descriptor's
-#     criteria; no outlier removal is applied here;
-#   * the calendar fit uses SoC <= 0.8 as in the paper; the bootstrap resamples cells within condition.
+# Conventions (reference=:entry, see `load_calendar`): capacity relative to the entry test at 23 degC, time and
+# throughput counted from it, every regular check-up kept. This is the paper's convention and the one under
+# which the calendar estimates come out close to Table D.2; the earlier first-check-up reference did not.
 #
-# Usage (repo root): julia -t auto --project=julia julia/scripts/reproduce_tables.jl [B=2000]
-# Outputs in results/repro/: table_D2_reproduced.csv, table_D3_reproduced.csv, table_D2_D3_comparison.md
+# The paper reports a "blockwise bootstrap" without saying what a block is, so the SD of each parameter is
+# computed six ways and the calendar OED gain (SD of theta0, Case 3 / Case 2; published 0.717) is reported
+# under each:
+#   fisher            Gauss-Newton covariance, rows independent
+#   sandwich          cluster-robust covariance, cells as clusters
+#   boot_within       cells resampled within condition (the scheme used so far in this repository)
+#   boot_pooled       cells resampled from the pooled set of cells
+#   boot_residual     residuals resampled iid over rows
+#   wild              wild cluster bootstrap, Rademacher sign per cell
+#
+# Remaining differences from the paper: amplitude is a free parameter (the paper fixes it through EOL_C and
+# t_ref, whose values it does not give); no outlier removal (the paper removes points by the dataset
+# descriptor's incident list); the cycle fit uses total loss (no calendar component subtracted).
+# The SoC exponent is estimated as p1 = 1/theta1, as printed in Eqs. (18) and (21). For the cycle C-rate and DoD
+# exponents the table shows both the fitted exponent e and 1/e, because the published values are not
+# plausible as direct exponents.
+#
+# Usage (repo root): julia -t auto --project=julia julia/scripts/reproduce_tables.jl [B=1000]
+# Outputs in results/repro/: table_D2_reproduced.csv, table_D3_reproduced.csv, sd_by_method_calendar.csv,
+#                            sd_by_method_cycle.csv, table_D2_D3_comparison.md
 
 include(joinpath(@__DIR__, "..", "src", "ThesisOED.jl"))
 using .ThesisOED, .ThesisOED.CalendarModel, .ThesisOED.StroeblModels, .ThesisOED.Inference
 using LinearAlgebra, Statistics, Random, Printf, DataFrames, CSV
 
-B = length(ARGS) >= 1 ? parse(Int, ARGS[1]) : 2000
+B = length(ARGS) >= 1 ? parse(Int, ARGS[1]) : 1000
 OUT = ThesisOED.results_dir("repro")
 PQ = ThesisOED.PARQUET
 
 const CASES = [(1, "S1", [(1, "FF")]), (2, "S1+S2a", [(1, "FF"), (2, "FF")]), (3, "S1+S2b", [(1, "FF"), (2, "pi")])]
 const CASES_CYC = [(1, "S1", [(1, "cLH")]), (2, "S1+S2a", [(1, "cLH"), (2, "cLH")]), (3, "S1+S2b", [(1, "cLH"), (2, "pi")])]
+const METHODS = ["fisher", "sandwich", "boot_within", "boot_pooled", "boot_residual", "wild"]
 
-"""Fit, bootstrap and FIM-relative-SD for one case; returns a row with every parameter's estimate and SDs."""
-function one_case(D, model, theta0, names; B)
+colsd(M) = vec(std(M; dims=1))
+
+"""Fit one case and return (summary row, long table of SD by method and parameter)."""
+function one_case(D, model, theta0, names; B, seed=2026)
     fl = fit_nls(D, theta0; model=model)
-    se_f = sqrt.(diag(fl.cov))
-    draws = cluster_bootstrap(D, fl.theta, B, Xoshiro(2026); model=model)
-    se_b = vec(std(draws; dims=1))
+    rng = Xoshiro(seed)
+    sds = Dict(
+        "fisher" => sqrt.(diag(fl.cov)),
+        "sandwich" => sqrt.(abs.(diag(sandwich_cov(fl.J, fl.resid, D.cell)))),
+        "boot_within" => colsd(cluster_bootstrap(D, fl.theta, B, rng; model=model)),
+        "boot_pooled" => colsd(pooled_cell_bootstrap(D, fl.theta, B, rng; model=model)),
+        "boot_residual" => colsd(residual_bootstrap(D, fl.theta, fl.resid, B, rng; model=model)),
+        "wild" => colsd(wild_cluster_boot(D, fl.theta, fl.resid, B, rng; model=model)))
     row = Dict{String,Any}("n_rows" => fl.n, "n_cells" => length(D.cell_ids), "n_conditions" => length(D.conds),
-                           "sigma" => sqrt(fl.rss / (fl.n - fl.p)), "B_ok" => size(draws, 1))
+                           "sigma" => sqrt(fl.rss / (fl.n - fl.p)), "rmse" => sqrt(fl.rss / fl.n))
+    long = DataFrame(param=String[], method=String[], estimate=Float64[], sd=Float64[], rel_sd=Float64[])
     for (j, nm) in enumerate(names)
         row["est_" * nm] = fl.theta[j]
-        row["sd_boot_" * nm] = se_b[j]
-        row["sd_fisher_" * nm] = se_f[j]
-        row["relsd_fisher_" * nm] = se_f[j] / abs(fl.theta[j])
+        for m in METHODS
+            push!(long, (nm, m, fl.theta[j], sds[m][j], sds[m][j] / abs(fl.theta[j])))
+        end
     end
-    # theta1 = 1 / p1 with the delta method
-    j = findfirst(==("p1_invtheta1"), names)
-    row["est_theta1"] = 1 / fl.theta[j]
-    row["sd_boot_theta1"] = std(1 ./ draws[:, j])
-    row["sd_fisher_theta1"] = se_f[j] / fl.theta[j]^2
-    return row
+    return row, long
 end
+
+function run_cases(cases, loader, model, theta0, names)
+    summary = DataFrame(); long = DataFrame()
+    for (k, label, arms) in cases
+        D = loader(arms)
+        row, lg = one_case(D, model, theta0, names; B=B)
+        row["case"] = k; row["data"] = label
+        push!(summary, row; cols=:union)
+        lg.case = fill(k, nrow(lg)); lg.data = fill(label, nrow(lg))
+        append!(long, lg)
+        @printf("  case %d (%s): %d rows, %d cells, %d conditions, sigma=%.5f\n", k, label, row["n_rows"], row["n_cells"],
+                row["n_conditions"], row["sigma"])
+    end
+    return summary, long
+end
+
+sd_of(long, case, param, method) = long[(long.case .== case) .& (long.param .== param) .& (long.method .== method), :sd][1]
 
 # ---------------------------------------------------------------- calendar (Table D.2)
 
-cal = DataFrame()
-for (k, label, arms) in CASES
-    D = load_calendar(PQ; arms=arms, soc_max=0.8)
-    r = one_case(D, fade_cal_pub, [log(0.05), 4000.0, 1.2, 0.6], cal_pub_names(); B=B)
-    r["case"] = k; r["data"] = label
-    push!(cal, r; cols=:union)
-    @printf("calendar case %d (%s): theta0=%.0f (boot SD %.1f, FIM rel SD %.2f%%)  theta1=%.3f  theta2=%.3f\n", k, label,
-            r["est_theta0_K"], r["sd_boot_theta0_K"], 100 * r["relsd_fisher_theta0_K"], r["est_theta1"], r["est_theta2"])
-end
+println("calendar:")
+cal, cal_long = run_cases(CASES, arms -> load_calendar(PQ; arms=arms, soc_max=0.8, reference=:entry), fade_cal_pub,
+                          [log(0.02), 4000.0, 1.2, 0.6], cal_pub_names())
 CSV.write(joinpath(OUT, "table_D2_reproduced.csv"), cal)
+CSV.write(joinpath(OUT, "sd_by_method_calendar.csv"), cal_long)
 
 # ---------------------------------------------------------------- cycle (Table D.3)
 
-cyc = DataFrame()
-for (k, label, arms) in CASES_CYC
-    D = load_cycle(PQ; arms=arms)
-    r = one_case(D, fade_cyc_pub, [log(0.03), 1300.0, 1.0, 0.2, 0.1, 1.0, 0.6], cyc_pub_names(); B=B)
-    r["case"] = k; r["data"] = label
-    push!(cyc, r; cols=:union)
-    @printf("cycle case %d (%s): theta0=%.0f theta2=%.2f (boot SD %.2f) theta3=%.2f (boot SD %.2f) theta5=%.3f\n", k, label,
-            r["est_theta0_K"], r["est_theta2_Cch"], r["sd_boot_theta2_Cch"], r["est_theta3_Cdch"], r["sd_boot_theta3_Cdch"],
-            r["est_theta5_EFC"])
-end
+println("cycle:")
+cyc, cyc_long = run_cases(CASES_CYC, arms -> load_cycle(PQ; arms=arms, reference=:entry), fade_cyc_pub,
+                          [log(0.03), 2500.0, 1.0, 0.0, -0.05, 0.1, 0.6], cyc_pub_names())
 CSV.write(joinpath(OUT, "table_D3_reproduced.csv"), cyc)
+CSV.write(joinpath(OUT, "sd_by_method_cycle.csv"), cyc_long)
 
-# ---------------------------------------------------------------- side-by-side comparison
+# ---------------------------------------------------------------- comparison
 
 pub2, pub3 = published_D2(), published_D3()
 open(joinpath(OUT, "table_D2_D3_comparison.md"), "w") do io
-    println(io, "# Stroebl et al. (2026) Tables D.2 / D.3 vs reproduction (B = $B cell-level bootstrap draws)\n")
-    println(io, "## Calendar (Table D.2)\n")
-    println(io, "| Case | theta0 pub | theta0 repro | SD pub | SD repro | theta1 pub | theta1 repro | theta2 pub | theta2 repro | SD2 pub | SD2 repro |")
-    println(io, "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    println(io, "# Stroebl et al. (2026) Tables D.2 / D.3 vs reproduction\n")
+    println(io, "Entry-test reference, free amplitude, no outlier removal, B = $B draws per bootstrap.\n")
+    println(io, "## Calendar point estimates (Table D.2)\n")
+    println(io, "| Case | theta0 pub | theta0 repro | theta1 pub | theta1 repro | theta2 pub | theta2 repro |")
+    println(io, "| --- | --- | --- | --- | --- | --- | --- |")
     for k in 1:3
         r = cal[cal.case .== k, :][1, :]
-        @printf(io, "| %d (%s) | %.0f | %.0f | %.1f | %.1f | %.3f | %.3f | %.3f | %.3f | %.3f | %.3f |\n", k, r.data,
-                pub2.theta0[k], r.est_theta0_K, pub2.sd0[k], r.sd_boot_theta0_K, pub2.theta1[k], r.est_theta1,
-                pub2.theta2[k], r.est_theta2, pub2.sd2[k], r.sd_boot_theta2)
+        @printf(io, "| %d (%s) | %.0f | %.0f | %.3f | %.3f | %.3f | %.3f |\n", k, r.data, pub2.theta0[k], r.est_theta0_K,
+                pub2.theta1[k], 1 / r.est_p1_invtheta1, pub2.theta2[k], r.est_theta2)
     end
-    println(io, "\nPublished gain: Case 3 SD(theta0) / Case 2 = $(round(pub2.sd0[3] / pub2.sd0[2]; digits=3)) (28% reduction).")
-    r2, r3 = cal[cal.case .== 2, :][1, :], cal[cal.case .== 3, :][1, :]
-    @printf(io, "Reproduced: %.3f.\n\n", r3.sd_boot_theta0_K / r2.sd_boot_theta0_K)
-    println(io, "## Cycle (Table D.3)\n")
-    println(io, "| Case | theta0 pub/repro | theta1 pub/repro | theta2 pub/repro | SD2 pub/repro | theta3 pub/repro | SD3 pub/repro | theta4 pub/repro | theta5 pub/repro |")
-    println(io, "| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    println(io, "\n## SD of theta0 by uncertainty method, and the OED gain\n")
+    println(io, "Published blockwise-bootstrap SDs: 103.6, 89.01, 63.78; gain (Case 3 / Case 2) = 0.717.\n")
+    println(io, "| Method | Case 1 | Case 2 | Case 3 | Case 3 / Case 2 |")
+    println(io, "| --- | --- | --- | --- | --- |")
+    for m in METHODS
+        s = [sd_of(cal_long, k, "theta0_K", m) for k in 1:3]
+        @printf(io, "| %s | %.1f | %.1f | %.1f | %.3f |\n", m, s[1], s[2], s[3], s[3] / s[2])
+    end
+    println(io, "\nFisher relative SD of theta0 on S1 (paper: 4.46%): ",
+            @sprintf("%.2f%%", 100 * sd_of(cal_long, 1, "theta0_K", "fisher") / abs(cal[cal.case .== 1, :est_theta0_K][1])))
+    println(io, "\n## Cycle point estimates (Table D.3)\n")
+    println(io, "Fitted exponents e are shown with 1/e in brackets; published values are as printed.\n")
+    println(io, "| Case | theta0 pub / repro | theta1 pub / repro (1/p1) | theta2 pub / e (1/e) | theta3 pub / e (1/e) | theta4 pub / e (1/e) | theta5 pub / repro | RMSE |")
+    println(io, "| --- | --- | --- | --- | --- | --- | --- | --- |")
     for k in 1:3
         r = cyc[cyc.case .== k, :][1, :]
-        @printf(io, "| %d (%s) | %.0f / %.0f | %.3f / %.3f | %.2f / %.2f | %.2f / %.2f | %.2f / %.2f | %.1f / %.1f | %.2f / %.2f | %.3f / %.3f |\n",
-                k, r.data, pub3.theta0[k], r.est_theta0_K, pub3.theta1[k], r.est_theta1, pub3.theta2[k], r.est_theta2_Cch,
-                pub3.sd2[k], r.sd_boot_theta2_Cch, pub3.theta3[k], r.est_theta3_Cdch, pub3.sd3[k], r.sd_boot_theta3_Cdch,
-                pub3.theta4[k], r.est_theta4_DoD, pub3.theta5[k], r.est_theta5_EFC)
+        @printf(io, "| %d (%s) | %.0f / %.0f | %.3f / %.3f | %.2f / %.4f (%.1f) | %.2f / %.4f (%.1f) | %.2f / %.3f (%.1f) | %.3f / %.3f | %.4f |\n",
+                k, r.data, pub3.theta0[k], r.est_theta0_K, pub3.theta1[k], 1 / r.est_p1_invtheta1,
+                pub3.theta2[k], r.est_theta2_Cch, 1 / r.est_theta2_Cch, pub3.theta3[k], r.est_theta3_Cdch, 1 / r.est_theta3_Cdch,
+                pub3.theta4[k], r.est_theta4_DoD, 1 / r.est_theta4_DoD, pub3.theta5[k], r.est_theta5_EFC, r.rmse)
     end
-    println(io, "\nFIM relative SDs on S1 (paper: calendar theta0 4.46%; cycle theta2 23.8%, theta3 9.5%):")
-    rc, rz = cal[cal.case .== 1, :][1, :], cyc[cyc.case .== 1, :][1, :]
-    @printf(io, "calendar theta0 %.2f%%; cycle theta2 %.1f%%, theta3 %.1f%%.\n", 100 * rc.relsd_fisher_theta0_K,
-            100 * rz.relsd_fisher_theta2_Cch, 100 * rz.relsd_fisher_theta3_Cdch)
+    println(io, "\n## Cycle: SD of the C-rate exponents by method\n")
+    println(io, "| Method | Cch: Case 1 | Case 2 | Case 3 | Cdch: Case 1 | Case 2 | Case 3 |")
+    println(io, "| --- | --- | --- | --- | --- | --- | --- |")
+    for m in METHODS
+        a = [sd_of(cyc_long, k, "theta2_Cch", m) for k in 1:3]
+        b = [sd_of(cyc_long, k, "theta3_Cdch", m) for k in 1:3]
+        @printf(io, "| %s | %.4f | %.4f | %.4f | %.4f | %.4f | %.4f |\n", m, a[1], a[2], a[3], b[1], b[2], b[3])
+    end
 end
-println("wrote reproduction tables to ", OUT)
+println(read(joinpath(OUT, "table_D2_D3_comparison.md"), String))

@@ -1,0 +1,44 @@
+[calendar_published] sloppiness log10(lmax/lmin): relative coordinates 2.60, correlation coordinates 1.96
+[calendar_perSoC] sloppiness log10(lmax/lmin): relative coordinates 3.19, correlation coordinates 1.60
+[cycle_published] sloppiness log10(lmax/lmin): relative coordinates 5.35, correlation coordinates 1.69
+[cycle_reduced] sloppiness log10(lmax/lmin): relative coordinates 3.17, correlation coordinates 1.63
+cycle published: R2adj=0.9108 RMSE=0.0100 MAE=0.0063 | reduced: R2adj=0.9068 | LOCO MWU p=0.738 rho=0.9587 nested F p=6.1e-10
+[D4 calendar, tau from own model] sigma=0.00254 tau=0.0357
+[D4 calendar, tau from saturated] sigma=0.00232 tau=0.0348
+[D4 cycle, tau from own model] sigma=0.00329 tau=0.2124
+[D4 cycle, tau from saturated] sigma=0.00329 tau=0.0895
+22×6 DataFrame
+ Row │ arm       tau_source  sigma       tau        param                     D4
+     │ String    String      Float64     Float64    String                    Float64
+─────┼───────────────────────────────────────────────────────────────────────────────────
+   1 │ calendar  own model   0.00254384  0.0356937  logA                      0.938744
+   2 │ calendar  own model   0.00254384  0.0356937  theta0_K (OED target)     0.903295
+   3 │ calendar  own model   0.00254384  0.0356937  p1_invtheta1              0.600259
+   4 │ calendar  own model   0.00254384  0.0356937  theta2                    0.999913
+   5 │ calendar  saturated   0.00232138  0.0348433  logA                      0.930585
+   6 │ calendar  saturated   0.00232138  0.0348433  theta0_K (OED target)     0.891171
+   7 │ calendar  saturated   0.00232138  0.0348433  p1_invtheta1              0.575993
+   8 │ calendar  saturated   0.00232138  0.0348433  theta2                    0.999904
+   9 │ cycle     own model   0.00329264  0.212392   logA                      0.0120268
+  10 │ cycle     own model   0.00329264  0.212392   theta0_K                  0.00933027
+  11 │ cycle     own model   0.00329264  0.212392   p1_invtheta1              0.0112621
+  12 │ cycle     own model   0.00329264  0.212392   theta2_Cch (OED target)   0.0125376
+  13 │ cycle     own model   0.00329264  0.212392   theta3_Cdch (OED target)  0.00982769
+  14 │ cycle     own model   0.00329264  0.212392   theta4_DoD                0.00628744
+  15 │ cycle     own model   0.00329264  0.212392   theta5_EFC                0.950789
+  16 │ cycle     saturated   0.00329213  0.0894664  logA                      0.0613188
+  17 │ cycle     saturated   0.00329213  0.0894664  theta0_K                  0.0471673
+  18 │ cycle     saturated   0.00329213  0.0894664  p1_invtheta1              0.0572902
+  19 │ cycle     saturated   0.00329213  0.0894664  theta2_Cch (OED target)   0.0612307
+  20 │ cycle     saturated   0.00329213  0.0894664  theta3_Cdch (OED target)  0.0497626
+  21 │ cycle     saturated   0.00329213  0.0894664  theta4_DoD                0.032458
+  22 │ cycle     saturated   0.00329213  0.0894664  theta5_EFC                0.955218
+4×10 DataFrame
+ Row │ model               n      resid_sd    shapiro_p    skewness   excess_kurtosis  abs_resid_slope_on_fade  abs_resid_slope_t  spearman_condsd_vs_fade  frac_abs_resid_gt_3sd
+     │ String              Int64  Float64     Float64      Float64    Float64          Float64                  Float64            Float64                  Float64
+─────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   1 │ calendar_published    144  0.00258453  0.025235     0.297721         -0.623305               0.00306105           0.465537                 0.309524              0.0
+   2 │ calendar_perSoC       165  0.00215794  0.0820805    0.0333798        -0.369832               0.0249175            2.75468                  0.509091              0.0
+   3 │ cycle_published       936  0.010034    2.36091e-32  2.79884          19.4173                 0.0952527           12.8725                   0.372308              0.0192308
+   4 │ cycle_saturated       936  0.00619431  6.07798e-36  2.82981          26.3971                 0.0733463           16.2162                   0.614615              0.0288462
+wrote C1 diagnostics to /Users/chenweihu/code/thesis-oed/results/c1

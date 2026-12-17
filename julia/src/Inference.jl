@@ -16,7 +16,7 @@ module Inference
 using LinearAlgebra, Statistics, Random, ForwardDiff, Distributions
 using ..CalendarModel: fit_nls, subset_rows, with_y
 
-export profile_ci, sandwich_cov, wild_cluster_boot, boot_t_ci, interval_table, chisq_q
+export profile_ci, sandwich_cov, wild_cluster_boot, wild_cluster_boot_t, boot_t_ci, interval_table, chisq_q
 
 chisq_q(level) = quantile(Chisq(1), level)
 
@@ -69,9 +69,15 @@ With sigma^2 profiled out, the log-likelihood ratio is n * log(RSS(theta_j) / RS
 chi-square(1) quantile at `level`. The boundary is bracketed by stepping outward in units of `se_j` and then
 located by bisection (tolerance `tol * se_j`). Returns (lo, hi) with ±Inf when no crossing is found within
 `max_steps` steps (a practically non-identifiable direction, in the sense of Raue et al. 2009).
+
+The statistic treats the n rows as independent. Pass `n_eff` (e.g. the number of cells) to scale it by an
+effective sample size instead; this is a heuristic bound, not a likelihood for clustered data.
 """
-function profile_ci(D, theta_hat, rss_hat, j; model, se_j=nothing, level=0.95, step=0.25, max_steps=80, tol=1e-3)
-    n = length(D.y)
+function profile_ci(D, theta_hat, rss_hat, j; model, se_j=nothing, level=0.95, step=0.25, max_steps=80, tol=1e-3,
+                    n_eff=nothing)
+    # n_eff replaces the row count in the likelihood ratio; rows within a cell are not independent, so the
+    # row count overstates the evidence and the number of cells is the conservative alternative
+    n = n_eff === nothing ? length(D.y) : n_eff
     crit = chisq_q(level)
     se = se_j === nothing ? max(abs(theta_hat[j]) * 0.05, 1e-6) : se_j
     function bound(dir)
@@ -147,6 +153,35 @@ function wild_cluster_boot(D, theta_hat, resid, B, rng; model)
 end
 
 """
+Wild cluster bootstrap-t: as `wild_cluster_boot`, but each draw is studentized by its own cluster-robust
+(sandwich) standard error. Returns (draws, tstats), both B x p; tstats[b, j] = (theta*_j - theta_hat_j) / se*_j.
+
+The percentile-t interval theta_hat_j - q_{1-a/2} se_j, theta_hat_j - q_{a/2} se_j (see `boot_t_ci`, with the
+sandwich se_j of the original fit) is the variant with the best record at 5-30 clusters
+(Cameron, Gelbach and Miller 2008).
+"""
+function wild_cluster_boot_t(D, fl, B, rng; model)
+    theta_hat, resid = fl.theta, fl.resid
+    fitted = D.y .+ resid
+    G = maximum(D.cell)
+    draws = Vector{Vector{Float64}}()
+    tstats = Vector{Vector{Float64}}()
+    for _ in 1:B
+        w = rand(rng, (-1.0, 1.0), G)
+        ystar = fitted .- w[D.cell] .* resid
+        try
+            r = fit_nls(with_y(D, ystar), theta_hat; model=model)
+            se = sqrt.(abs.(diag(sandwich_cov(r.J, r.resid, D.cell))))
+            push!(draws, r.theta)
+            push!(tstats, (r.theta .- theta_hat) ./ se)
+        catch
+            continue
+        end
+    end
+    return reduce(hcat, draws)', reduce(hcat, tstats)'
+end
+
+"""
 Percentile-t interval from cluster-bootstrap draws that carry their own Fisher SE.
 
 `draws_t` holds (theta*_j - theta_hat_j) / se*_j for the parameter; the interval is
@@ -161,18 +196,23 @@ end
 Every interval for one fitted dataset, as a vector of NamedTuples (one per parameter).
 
 `fl` is the `fit_nls` result; `mm` the `fit_mixed` result or `nothing`; `boot` a draw matrix from
-`cluster_bootstrap` or `nothing`; `wild` a draw matrix from `wild_cluster_boot` or `nothing`.
+`cluster_bootstrap` or `nothing`; `wild` a draw matrix from `wild_cluster_boot` or `nothing`; `wild_t` the
+t-statistic matrix from `wild_cluster_boot_t` or `nothing`.
 Profile intervals are computed when `profile=true`. Interval endpoints are stored as (lo, hi) pairs.
 """
-function interval_table(D, fl, names; model, mm=nothing, boot=nothing, wild=nothing, profile=true, level=0.95)
+function interval_table(D, fl, names; model, mm=nothing, boot=nothing, wild=nothing, wild_t=nothing, profile=true,
+                        level=0.95)
     zq = quantile(Normal(), 1 - (1 - level) / 2)
     se_f = sqrt.(diag(fl.cov))
     V_s = sandwich_cov(fl.J, fl.resid, D.cell)
     se_s = sqrt.(abs.(diag(V_s)))
+    ncell = length(unique(D.cell))
     out = NamedTuple[]
     for j in eachindex(names)
         th = fl.theta[j]
         pr = profile ? profile_ci(D, fl.theta, fl.rss, j; model=model, se_j=se_f[j], level=level) : (NaN, NaN)
+        prc = profile ? profile_ci(D, fl.theta, fl.rss, j; model=model, se_j=se_f[j], level=level, n_eff=ncell) : (NaN, NaN)
+        wt = wild_t === nothing ? (NaN, NaN) : boot_t_ci(th, se_s[j], wild_t[:, j]; level=level)
         bw = boot === nothing ? (NaN, NaN) : (th - zq * std(boot[:, j]), th + zq * std(boot[:, j]))
         bp = boot === nothing ? (NaN, NaN) : (quantile(boot[:, j], (1 - level) / 2), quantile(boot[:, j], 1 - (1 - level) / 2))
         wp = wild === nothing ? (NaN, NaN) : (quantile(wild[:, j], (1 - level) / 2), quantile(wild[:, j], 1 - (1 - level) / 2))
@@ -185,7 +225,8 @@ function interval_table(D, fl, names; model, mm=nothing, boot=nothing, wild=noth
                     sandwich_lo=th - zq * se_s[j], sandwich_hi=th + zq * se_s[j],
                     profile_lo=pr[1], profile_hi=pr[2],
                     bootwald_lo=bw[1], bootwald_hi=bw[2], bootpct_lo=bp[1], bootpct_hi=bp[2],
-                    wild_lo=wp[1], wild_hi=wp[2], mixed_lo=mx[1], mixed_hi=mx[2]))
+                    wild_lo=wp[1], wild_hi=wp[2], mixed_lo=mx[1], mixed_hi=mx[2],
+                    profilecell_lo=prc[1], profilecell_hi=prc[2], wildt_lo=wt[1], wildt_hi=wt[2]))
     end
     return out
 end

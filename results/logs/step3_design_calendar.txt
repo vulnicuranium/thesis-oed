@@ -1,0 +1,30 @@
+[calendar] sigma=0.00232 tau=0.0348 (saturated mixed fit); N=12 new cells, 36 candidates
+[calendar] largest detectability level (scaled): 0.6493
+[calendar, pi] design from naive information costs a factor 1.127 in the cluster-level criterion
+[calendar, predictive] design from naive information costs a factor 1.217 in the cluster-level criterion
+22×8 DataFrame
+ Row │ target                         rho      status                           psi             price_of_insurance  discrepancy_info  n_support  psi_rounded
+     │ String                         Float64  String                           Float64         Float64             Float64           Int64      Float64
+─────┼──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   1 │ pi                                0.0   OPTIMAL                           6631.57                   1.0               8.41305          2   6640.82
+   2 │ pi                                0.05  OPTIMAL                           6631.57                   1.0               8.41305          2   6640.82
+   3 │ pi                                0.1   OPTIMAL                           6631.57                   1.0               8.41305          2   6640.82
+   4 │ pi                                0.2   OPTIMAL                           6631.57                   1.0               8.41305          2   6640.82
+   5 │ pi                                0.3   OPTIMAL                           6631.57                   1.0               8.41305          2   6640.82
+   6 │ pi                                0.5   OPTIMAL                           6651.02                   1.00293           8.55121          3   6640.82
+   7 │ pi                                0.7   OPTIMAL                           8194.66                   1.23571          11.9717           5   8407.84
+   8 │ pi                                0.9   OPTIMAL                          12641.9                    1.90632          15.3922           4  13425.9
+   9 │ pi_naive_info                     0.0   scored with cluster information   7473.47                   1.12695           8.4906           2    NaN
+  10 │ pi_realized_S2a_grid            NaN     9 cells                          13723.7                    2.06946           8.06958          3    NaN
+  11 │ pi_realized_S2b_piOED           NaN     12 cells                         10809.1                    1.62994           8.49291          1    NaN
+  12 │ predictive                        0.0   OPTIMAL                              0.001439               1.0              10.315            3      0.00144275
+  13 │ predictive                        0.05  OPTIMAL                              0.001439               1.0              10.315            3      0.00144275
+  14 │ predictive                        0.1   OPTIMAL                              0.001439               1.0              10.315            3      0.00144275
+  15 │ predictive                        0.2   OPTIMAL                              0.001439               1.0              10.315            3      0.00144275
+  16 │ predictive                        0.3   OPTIMAL                              0.001439               1.0              10.315            3      0.00144275
+  17 │ predictive                        0.5   OPTIMAL                              0.001439               1.0              10.315            3      0.00144275
+  18 │ predictive                        0.7   OPTIMAL                              0.00149106             1.03618          11.9717           5      0.00149882
+  19 │ predictive                        0.9   OPTIMAL                              0.00171904             1.19461          15.3922           4      0.001732
+  20 │ predictive_naive_info             0.0   scored with cluster information      0.00175162             1.21725           8.63627          3    NaN
+  21 │ predictive_realized_S2a_grid    NaN     9 cells                              0.00250816             1.74299           8.06958          3    NaN
+  22 │ predictive_realized_S2b_piOED   NaN     12 cells                             0.0025998              1.80667           8.49291          1    NaN

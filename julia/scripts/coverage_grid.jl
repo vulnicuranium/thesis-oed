@@ -94,9 +94,9 @@ function one_rep(Dsc, sc, i)
     fl = fit_nls(d, theta_star; model=model)
     multi = sc.cells >= 2
     boot = multi ? cluster_bootstrap(d, fl.theta, B, rng; model=model) : nothing
-    wild = wild_cluster_boot(d, fl.theta, fl.resid, B, rng; model=model)
+    wild, wild_t = wild_cluster_boot_t(d, fl, B, rng; model=model)
     mm = (multi && sc.tau > 0) ? fit_mixed(d, fl.theta; model=model) : nothing
-    tab = interval_table(d, fl, names; model=model, mm=mm, boot=boot, wild=wild, profile=true)
+    tab = interval_table(d, fl, names; model=model, mm=mm, boot=boot, wild=wild, wild_t=wild_t, profile=true)
     return [merge((design=sc.design, cells=sc.cells, noise=string(sc.noise), tau=sc.tau, rep=i, truth=theta_star[j]), tab[j])
             for j in eachindex(names)]
 end

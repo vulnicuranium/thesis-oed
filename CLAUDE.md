@@ -58,3 +58,12 @@ Notebooks are numbered and must be run in order, because later ones read parquet
 - `scripts/`: `coverage_grid.jl` + `summarize_coverage.jl` (C2), `diagnostics_s1.jl` (C1), `design_optimizer.jl` (C3), `reproduce_tables.jl` (Tables D.2/D.3). `julia/run_all.sh` runs everything; outputs go to `results/<c1|c2|c3|repro>/` (see `results/README.md`).
 - New deps in `julia/Project.toml` (CSV, CairoMakie, Distributions, HypothesisTests, StatsBase): regenerate the Manifest with `julia --project=julia -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'`.
 - The older `julia/simulate_coverage.jl` (S1 design, wellspec/misspec) still runs unchanged.
+
+## Changes after the advisor review (2026-12-17)
+
+- Data convention: published-form fits use `reference=:entry` in `load_calendar` / `load_cycle` (capacity relative to the entry test at 23 degC, time and throughput from zero, every regular check-up kept). This is the paper's convention and the one that reproduces Table D.2. The per-SoC model and the C2 coverage study still use the default `reference=:first_cu`.
+- `CalendarModel.jl`: `powdiff` (safe at t0 = 0 under ForwardDiff), `entry_capacity`, `cell_information` / `fim_cluster` (cluster-level information with a cell random effect), `pooled_cell_bootstrap`, `residual_bootstrap`.
+- `Inference.jl`: `wild_cluster_boot_t` (wild cluster bootstrap-t), `profile_ci(...; n_eff)`; `interval_table` adds `profilecell_*` and `wildt_*`.
+- `scripts/reproduce_tables.jl`: SD of every parameter under six uncertainty methods; `scripts/diagnostics_s1.jl`: correlation-coordinate spectrum, VIF, and D4; `scripts/design_sdp.jl`: the design problem as a JuMP + SCS semidefinite program with a detectability sweep (needs `Pkg.add(["JuMP","SCS"])`). `design_optimizer.jl` (softmax) is kept only as a cross-check.
+- `src/checks/*.py`: Python cross-checks of the reproduction and of the design program (`python src/checks/<name>.py data/processed/capacity_rpt.parquet [B]`; needs scipy, pyarrow, cvxpy for `sdp_check.py`).
+- `notes/2026-12-17_response_to_advisor_review.md`: point-by-point status against `MIHAI/`. `prereg/thresholds_2026-12-17.md`: diagnostic cut-offs, to be tagged before any other dataset is opened.

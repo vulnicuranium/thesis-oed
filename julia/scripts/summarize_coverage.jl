@@ -71,7 +71,7 @@ end
 
 # ---------------------------------------------------------------- coverage grid
 
-methods = ["fisher", "sandwich", "profile", "bootwald", "bootpct", "wild", "mixed"]
+methods = ["fisher", "sandwich", "profile", "profilecell", "bootwald", "bootpct", "wild", "wildt", "mixed"]
 
 for arm in ("calendar", "cycle")
     p = joinpath(OUT, "coverage_grid_" * arm * ".parquet")
@@ -96,9 +96,9 @@ for arm in ("calendar", "cycle")
     sub = agg[(agg.design .== base) .& (agg.noise .== "normal") .& (agg.tau .> 0), :]
     if nrow(sub) > 0
         local params = unique(sub.param)
-        local fig = Figure(size=(1100, 650))
+        local fig = Figure(size=(1400, 650))
         for (k, m) in enumerate(methods)
-            ax = Axis(fig[(k - 1) ÷ 4 + 1, (k - 1) % 4 + 1], title=m, xlabel="cells per condition",
+            ax = Axis(fig[(k - 1) ÷ 5 + 1, (k - 1) % 5 + 1], title=m, xlabel="cells per condition",
                       ylabel="coverage", limits=(nothing, (0.3, 1.02)))
             for pr in params
                 s = sort(sub[sub.param .== pr, :], :cells)

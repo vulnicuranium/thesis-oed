@@ -96,16 +96,29 @@ early part of each as "Round 1".
 
 ## 4. Where it stands today
 
-- **Warning signs:** first results are encouraging. On Round 1 data alone, the cycling target parameter is
-  essentially not identifiable (99.8% of its variance lies along the single worst-determined direction) and
-  the cycling noise is far from normal. Neither problem shows up for storage. So two of the three checks
-  separate the success from the failure. The third (model fit) is bad in both cases, so it does not
-  separate them.
-- **Error bars:** with 3 cells per condition, the usual Fisher-information intervals contain the truth about
-  50% of the time instead of 95%. The bootstrap the authors used: about 82%. A random-effects model: about
-  92%, but only if the model is correct.
-- **Safer designs:** code written, not yet run.
-- **Reproducing their published tables:** partly matches, partly does not. Still investigating.
+Updated 2026-12-17 after the advisor's written review (`MIHAI/`) and a re-analysis; details in
+`notes/2026-12-17_response_to_advisor_review.md`.
+
+- **Warning signs:** on Round 1 data alone, the cycling target parameter is essentially not identifiable and
+  the cycling noise is far from normal; neither problem shows up for storage. The third check (model fit) is
+  bad in both cases, so it does not separate them. These numbers are being re-run under the paper's data
+  convention and with a scale-free version of the identifiability measure.
+- **Error bars:** with 3 cells per condition and a correct model, the usual Fisher intervals contain the truth
+  47% to 75% of the time for five of the six rate parameters (93% for the sixth) and over-cover the time
+  exponent (100%); average 71%. The
+  cell bootstrap: 80% to 87%. A random-effects model: 89% to 94%, but only if the model is correct.
+- **Reproducing the published storage table:** the earlier mismatch was mine. The paper measures capacity
+  loss from the entry test; I had measured it from the first check-up five weeks later. With the paper's
+  convention two of three parameters match (0.83 vs 0.84, 0.60 vs 0.58) and the third is within 10-16%.
+- **The 28% gain depends on how the error bar is computed.** Ratio of the optimal-design error bar to the grid
+  error bar for the target parameter (published: 0.72): Fisher 0.79; resampling residuals 0.78; cluster-robust
+  sandwich 0.53; resampling cells within each condition 1.04. So "optimal design worked for storage" holds
+  under most methods but not all, and the method the paper used is not specified.
+- **Cycling table:** not reproduced. Throughput exponent and charge-level exponent match; the temperature
+  parameter and depth-of-discharge exponent do not. The published charge-rate values look like reciprocals
+  of exponents. Needs the authors' constants and outlier list.
+- **Safer designs:** rewritten as one convex program following the advisor's formulation
+  (`julia/scripts/design_sdp.jl`); a Python cross-check on the storage arm runs and gives sensible designs.
 
 ## 5. Where help is needed
 

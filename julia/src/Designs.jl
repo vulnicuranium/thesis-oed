@@ -38,7 +38,7 @@ export calendar_candidates, cycle_candidates, cell_design_calendar, cell_design_
 function calendar_candidates(; temps=[10.0, 23.0, 45.0], socs=[0.05, 0.2, 0.5, 0.8, 1.0])
     rows = [(T, s) for T in temps for s in socs]
     F = [r[k] for r in rows, k in 1:2]
-    labels = [string(Int(r[1])) * "C/" * string(r[2]) for r in rows]
+    labels = [string(r[1]) * "C/" * string(r[2]) for r in rows]
     return F, labels
 end
 

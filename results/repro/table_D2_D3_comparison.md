@@ -1,23 +1,47 @@
-# Stroebl et al. (2026) Tables D.2 / D.3 vs reproduction (B = 500 cell-level bootstrap draws)
+# Stroebl et al. (2026) Tables D.2 / D.3 vs reproduction
 
-## Calendar (Table D.2)
+Entry-test reference, free amplitude, no outlier removal, B = 1000 draws per bootstrap.
 
-| Case | theta0 pub | theta0 repro | SD pub | SD repro | theta1 pub | theta1 repro | theta2 pub | theta2 repro | SD2 pub | SD2 repro |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 (S1) | 4894 | 3496 | 103.6 | 103.4 | 0.840 | 1.376 | 0.580 | 0.567 | 0.015 | 0.026 |
-| 2 (S1+S2a) | 3701 | 2922 | 89.0 | 72.8 | 0.800 | 1.269 | 0.610 | 0.603 | 0.017 | 0.023 |
-| 3 (S1+S2b) | 3941 | 3595 | 63.8 | 106.3 | 0.820 | 1.385 | 0.580 | 0.537 | 0.012 | 0.024 |
+## Calendar point estimates (Table D.2)
 
-Published gain: Case 3 SD(theta0) / Case 2 = 0.717 (28% reduction).
-Reproduced: 1.462.
+| Case | theta0 pub | theta0 repro | theta1 pub | theta1 repro | theta2 pub | theta2 repro |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 (S1) | 4894 | 4460 | 0.840 | 0.832 | 0.580 | 0.595 |
+| 2 (S1+S2a) | 3701 | 3097 | 0.800 | 0.773 | 0.610 | 0.606 |
+| 3 (S1+S2b) | 3941 | 3727 | 0.820 | 0.796 | 0.580 | 0.582 |
 
-## Cycle (Table D.3)
+## SD of theta0 by uncertainty method, and the OED gain
 
-| Case | theta0 pub/repro | theta1 pub/repro | theta2 pub/repro | SD2 pub/repro | theta3 pub/repro | SD3 pub/repro | theta4 pub/repro | theta5 pub/repro |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 (S1) | 1318 / 2807 | 0.940 / 1.137 | 19.05 / 0.03 | 57.60 / 0.06 | -12.81 / -0.06 | 2.7 / 0.1 | 2.07 / 0.14 | 0.600 / 0.574 |
-| 2 (S1+S2a) | 1537 / 2961 | 1.230 / 1.199 | 9.55 / -0.04 | 2.10 / 0.04 | -21.63 / -0.07 | 32.5 / 0.0 | 2.50 / 0.14 | 0.520 / 0.610 |
-| 3 (S1+S2b) | 1115 / 3192 | 0.870 / 1.015 | 14.10 / 0.17 | 38.03 / 0.02 | -284.60 / 0.01 | 399.6 / 0.0 | 1.50 / 0.21 | 0.510 / 0.474 |
+Published blockwise-bootstrap SDs: 103.6, 89.01, 63.78; gain (Case 3 / Case 2) = 0.717.
 
-FIM relative SDs on S1 (paper: calendar theta0 4.46%; cycle theta2 23.8%, theta3 9.5%):
-calendar theta0 4.74%; cycle theta2 79.7%, theta3 26.4%.
+| Method | Case 1 | Case 2 | Case 3 | Case 3 / Case 2 |
+| --- | --- | --- | --- | --- |
+| fisher | 207.8 | 86.1 | 68.3 | 0.793 |
+| sandwich | 170.7 | 218.5 | 115.1 | 0.527 |
+| boot_within | 74.2 | 85.1 | 97.4 | 1.144 |
+| boot_pooled | 4333.4 | 325.1 | 136.4 | 0.419 |
+| boot_residual | 213.2 | 88.3 | 64.3 | 0.728 |
+| wild | 167.2 | 213.7 | 111.4 | 0.521 |
+
+Fisher relative SD of theta0 on S1 (paper: 4.46%): 4.66%
+
+## Cycle point estimates (Table D.3)
+
+Fitted exponents e are shown with 1/e in brackets; published values are as printed.
+
+| Case | theta0 pub / repro | theta1 pub / repro (1/p1) | theta2 pub / e (1/e) | theta3 pub / e (1/e) | theta4 pub / e (1/e) | theta5 pub / repro | RMSE |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 (S1) | 1318 / 2896 | 0.940 / 0.958 | 19.05 / -0.0238 (-42.0) | -12.81 / -0.0888 (-11.3) | 2.07 / 0.096 (10.4) | 0.600 / 0.600 | 0.0100 |
+| 2 (S1+S2a) | 1537 / 2822 | 1.230 / 0.989 | 9.55 / -0.0636 (-15.7) | -21.63 / -0.0814 (-12.3) | 2.50 / 0.091 (10.9) | 0.520 / 0.592 | 0.0091 |
+| 3 (S1+S2b) | 1115 / 3266 | 0.870 / 0.876 | 14.10 / 0.0899 (11.1) | -284.60 / -0.0331 (-30.2) | 1.50 / 0.170 (5.9) | 0.510 / 0.568 | 0.0117 |
+
+## Cycle: SD of the C-rate exponents by method
+
+| Method | Cch: Case 1 | Case 2 | Case 3 | Cdch: Case 1 | Case 2 | Case 3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| fisher | 0.0188 | 0.0136 | 0.0101 | 0.0134 | 0.0104 | 0.0084 |
+| sandwich | 0.0724 | 0.0456 | 0.0325 | 0.0557 | 0.0446 | 0.0249 |
+| boot_within | 0.0410 | 0.0258 | 0.0147 | 0.0392 | 0.0292 | 0.0150 |
+| boot_pooled | 0.0982 | 0.0553 | 0.0356 | 0.0610 | 0.0473 | 0.0283 |
+| boot_residual | 0.0189 | 0.0136 | 0.0104 | 0.0133 | 0.0104 | 0.0085 |
+| wild | 0.0708 | 0.0448 | 0.0315 | 0.0560 | 0.0440 | 0.0254 |

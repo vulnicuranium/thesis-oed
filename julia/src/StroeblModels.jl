@@ -24,7 +24,7 @@ module StroeblModels
 
 using DataFrames, Parquet2, LinearAlgebra, Statistics
 using ..CalendarModel
-using ..CalendarModel: T_REF, SOC_REF, REGULAR, soc
+using ..CalendarModel: T_REF, SOC_REF, REGULAR, soc, powdiff, entry_capacity
 
 export CycleDesign, load_cycle, fade_cal_pub, fade_cal_pub_q, fade_cal_pub_ea, fade_cyc_pub, fade_cyc_reduced,
        fade_cyc_inter, fade_cyc_saturated, cal_pub_names, cyc_pub_names, cyc_reduced_names, cycle_factors,
@@ -45,7 +45,7 @@ function fade_cal_pub(theta::AbstractVector{T}, D::CalendarModel.Design) where {
     out = Vector{T}(undef, length(D.y))
     for i in eachindex(out)
         g = exp(theta[1] - theta[2] * D.arr[i]) * (s[i] / SOC_REF)^theta[3]
-        out[i] = g * (D.t[i]^theta[4] - D.t0[i]^theta[4])
+        out[i] = g * powdiff(D.t[i], D.t0[i], theta[4])
     end
     return out
 end
@@ -56,7 +56,7 @@ function fade_cal_pub_q(theta::AbstractVector{T}, D::CalendarModel.Design) where
     out = Vector{T}(undef, length(D.y))
     for i in eachindex(out)
         g = exp(theta[1] - theta[2] * D.arr[i] + theta[5] * (s[i] - SOC_REF)^2) * (s[i] / SOC_REF)^theta[3]
-        out[i] = g * (D.t[i]^theta[4] - D.t0[i]^theta[4])
+        out[i] = g * powdiff(D.t[i], D.t0[i], theta[4])
     end
     return out
 end
@@ -67,7 +67,7 @@ function fade_cal_pub_ea(theta::AbstractVector{T}, D::CalendarModel.Design) wher
     out = Vector{T}(undef, length(D.y))
     for i in eachindex(out)
         g = exp(theta[1] - (theta[2] + theta[5] * (s[i] - SOC_REF)) * D.arr[i]) * (s[i] / SOC_REF)^theta[3]
-        out[i] = g * (D.t[i]^theta[4] - D.t0[i]^theta[4])
+        out[i] = g * powdiff(D.t[i], D.t0[i], theta[4])
     end
     return out
 end
@@ -111,23 +111,32 @@ Regular check-ups of one cycle arm as a `CycleDesign`.
 A condition is a test point (`tp`) within a stage and sampling; its factor values are read from the metadata
 columns attached by notebook 03. Rows before or at the first regular check-up are dropped, as in `load_calendar`.
 """
-function load_cycle(path; stage=1, sampling="cLH", arms=nothing, min_efc_gain=1.0)
+function load_cycle(path; stage=1, sampling="cLH", arms=nothing, min_efc_gain=1.0, reference=:first_cu)
+    reference in (:first_cu, :entry) || error("reference must be :first_cu or :entry")
     cap = DataFrame(Parquet2.Dataset(path); copycols=true)
     arms = arms === nothing ? [(stage, sampling)] : arms
     in_arm = [any(a -> cap.stage[i] == a[1] && cap.sampling[i] == a[2], arms) for i in 1:nrow(cap)]
+    entry = entry_capacity(cap)
     keep = (cap.type .== "z") .& in_arm .&
            in.(cap.kind, Ref(REGULAR)) .& (cap.n_dis_rows .> 0) .& isfinite.(coalesce.(cap.EFC, NaN))
     d = cap[keep, :]
     d.EFC = Float64.(coalesce.(d.EFC, NaN))
-    sort!(d, [:cell_id, :days])
-    first_idx = Dict{String,Int}()
-    for (i, c) in enumerate(d.cell_id)
-        haskey(first_idx, c) || (first_idx[c] = i)
-    end
-    q0 = [d.Q_Ah[first_idx[c]] for c in d.cell_id]
-    efc0 = [Float64(d.EFC[first_idx[c]]) for c in d.cell_id]
+    sort!(d, [:cell_id, :EFC])
     efc = Float64.(d.EFC)
-    use = efc .> efc0 .+ min_efc_gain
+    if reference == :entry
+        # capacity relative to the entry test, throughput counted from zero (convention of Stroebl et al. 2026)
+        q0 = [get(entry, c, NaN) for c in d.cell_id]
+        efc0 = zeros(length(efc))
+        use = (efc .> min_efc_gain) .& isfinite.(q0)
+    else
+        first_idx = Dict{String,Int}()
+        for (i, c) in enumerate(d.cell_id)
+            haskey(first_idx, c) || (first_idx[c] = i)
+        end
+        q0 = [d.Q_Ah[first_idx[c]] for c in d.cell_id]
+        efc0 = [Float64(d.EFC[first_idx[c]]) for c in d.cell_id]
+        use = efc .> efc0 .+ min_efc_gain
+    end
     d, q0, efc, efc0 = d[use, :], q0[use], efc[use], efc0[use]
 
     cond_label = ["s" * string(d.stage[i]) * "_" * string(d.sampling[i]) * "_tp" * lpad(string(d.tp[i]), 2, '0')
@@ -156,7 +165,7 @@ function fade_cyc_pub(theta::AbstractVector{T}, D::CycleDesign) where {T}
     for i in eachindex(out)
         g = exp(theta[1] - theta[2] * D.arr[i]) * (D.soc[i] / SOC_REF)^theta[3] * (D.cch[i] / CCH_REF)^theta[4] *
             (D.cdch[i] / CDCH_REF)^theta[5] * (D.dod[i] / DOD_REF)^theta[6]
-        out[i] = g * ((D.efc[i] / EFC_REF)^z - (D.efc0[i] / EFC_REF)^z)
+        out[i] = g * powdiff(D.efc[i] / EFC_REF, D.efc0[i] / EFC_REF, z)
     end
     return out
 end
@@ -167,7 +176,7 @@ function fade_cyc_reduced(theta::AbstractVector{T}, D::CycleDesign) where {T}
     z = theta[5]
     for i in eachindex(out)
         g = exp(theta[1] - theta[2] * D.arr[i]) * (D.soc[i] / SOC_REF)^theta[3] * (D.dod[i] / DOD_REF)^theta[4]
-        out[i] = g * ((D.efc[i] / EFC_REF)^z - (D.efc0[i] / EFC_REF)^z)
+        out[i] = g * powdiff(D.efc[i] / EFC_REF, D.efc0[i] / EFC_REF, z)
     end
     return out
 end
@@ -183,7 +192,7 @@ function fade_cyc_inter(theta::AbstractVector{T}, D::CycleDesign) where {T}
         lc = log(D.cch[i] / CCH_REF)
         g = exp(theta[1] - (theta[2] + theta[8] * lc) * D.arr[i]) * (D.soc[i] / SOC_REF)^theta[3] *
             (D.cch[i] / CCH_REF)^theta[4] * (D.cdch[i] / CDCH_REF)^theta[5] * (D.dod[i] / DOD_REF)^theta[6]
-        out[i] = g * ((D.efc[i] / EFC_REF)^z - (D.efc0[i] / EFC_REF)^z)
+        out[i] = g * powdiff(D.efc[i] / EFC_REF, D.efc0[i] / EFC_REF, z)
     end
     return out
 end
@@ -191,7 +200,7 @@ end
 """Saturated cycle model: one free log rate per condition, shared throughput exponent. theta = [log_k_cond..., z]."""
 function fade_cyc_saturated(theta::AbstractVector{T}, D::CycleDesign) where {T}
     z = theta[end]
-    return [exp(theta[D.cond[i]]) * ((D.efc[i] / EFC_REF)^z - (D.efc0[i] / EFC_REF)^z) for i in eachindex(D.y)]
+    return [exp(theta[D.cond[i]]) * powdiff(D.efc[i] / EFC_REF, D.efc0[i] / EFC_REF, z) for i in eachindex(D.y)]
 end
 
 # ---------------------------------------------------------------- published values (Stroebl et al. 2026, Appendix D)

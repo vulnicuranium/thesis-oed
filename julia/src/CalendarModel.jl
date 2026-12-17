@@ -20,13 +20,15 @@ module CalendarModel
 
 using DataFrames, Parquet2, LinearAlgebra, ForwardDiff, Optim, Random, Statistics
 
-export Design, load_calendar, param_names, fade, fade_saturated, fit_nls, fit_mixed, cluster_bootstrap, simulate,
-       subset_rows, with_y, soc, fim, nls_jacobian
+export Design, load_calendar, param_names, fade, fade_saturated, fade_saturated_lin, fit_nls, fit_mixed, cluster_bootstrap, simulate,
+       subset_rows, with_y, soc, fim, nls_jacobian, powdiff, entry_capacity,
+       fim_cluster, cell_information, pooled_cell_bootstrap, residual_bootstrap
 
 const R_GAS = 8.314462618        # J / (mol K)
 const T_REF = 296.15             # K (23 degC)
 const SOC_REF = 0.5
 const REGULAR = ("CU", "exCU")
+const ENTRY_KIND = "ET_T23"
 
 # Observations in model-ready form. `lvl` indexes the non-reference SoC levels (0 = SoC 0.5).
 struct Design
@@ -68,25 +70,40 @@ Regular check-ups for one calendar arm, as a `Design` (same filters as `load_cal
 `arms` is a list of (stage, sampling) pairs to pool, e.g. `[(1,"FF"),(2,"pi")]` for Case 3 (S1 + S2b); it
 defaults to the single arm `(stage, sampling)`. `soc_max` drops rows with storage SoC above it (Stroebl et al.
 2026 fit the published model on SoC <= 0.8).
+
+`reference` sets the capacity and time origin:
+  :first_cu  Q_rel relative to the cell's first regular check-up at time t0; that row is dropped (default; the
+             entry test uses a different protocol and reads about 0.8% above the first check-up on average).
+  :entry     Q_rel relative to the entry test at 23 degC, time measured from it (t0 = 0), every regular check-up
+             kept. This is the convention of Stroebl et al. 2026 (their virtual schedule starts at t = 0 with the
+             first check-up at day 35) and the one that reproduces their Table D.2 estimates.
 """
-function load_calendar(path; stage=1, sampling="FF", arms=nothing, soc_max=1.0)
+function load_calendar(path; stage=1, sampling="FF", arms=nothing, soc_max=1.0, reference=:first_cu)
+    reference in (:first_cu, :entry) || error("reference must be :first_cu or :entry")
     cap = DataFrame(Parquet2.Dataset(path); copycols=true)
     arms = arms === nothing ? [(stage, sampling)] : arms
     in_arm = [any(a -> cap.stage[i] == a[1] && cap.sampling[i] == a[2], arms) for i in 1:nrow(cap)]
+    entry = entry_capacity(cap)
     keep = (cap.type .== "k") .& in_arm .&
-           in.(cap.kind, Ref(REGULAR)) .& (cap.n_dis_rows .> 0) .& (round.(cap.soc_max_tp; digits=2) .<= soc_max)
+           in.(cap.kind, Ref(REGULAR)) .& (cap.n_dis_rows .> 0) .& (round.(cap.soc_max_tp; digits=2) .<= soc_max) .&
+           isfinite.(coalesce.(cap.days, NaN))
     d = cap[keep, :]
     sort!(d, [:cell_id, :days])
-    # Q_rel and t0 come from each cell's first regular check-up; that row carries no information and is dropped
-    first_idx = Dict{String,Int}()
-    for (i, c) in enumerate(d.cell_id)
-        haskey(first_idx, c) || (first_idx[c] = i)
+    t = Float64.(d.days) ./ 365.25
+    if reference == :entry
+        q0 = [get(entry, c, NaN) for c in d.cell_id]
+        t0 = zeros(length(t))
+        use = (t .> 0) .& isfinite.(q0)
+    else
+        # Q_rel and t0 come from each cell's first regular check-up; that row carries no information and is dropped
+        first_idx = Dict{String,Int}()
+        for (i, c) in enumerate(d.cell_id)
+            haskey(first_idx, c) || (first_idx[c] = i)
+        end
+        q0 = [d.Q_Ah[first_idx[c]] for c in d.cell_id]
+        t0 = [d.days[first_idx[c]] for c in d.cell_id] ./ 365.25
+        use = t .> t0
     end
-    q0 = [d.Q_Ah[first_idx[c]] for c in d.cell_id]
-    days0 = [d.days[first_idx[c]] for c in d.cell_id]
-    t = d.days ./ 365.25
-    t0 = days0 ./ 365.25
-    use = t .> t0
     d, q0, t, t0 = d[use, :], q0[use], t[use], t0[use]
 
     soc = round.(d.soc_max_tp; digits=2)
@@ -103,13 +120,27 @@ function load_calendar(path; stage=1, sampling="FF", arms=nothing, soc_max=1.0)
                   levels, cell_ids, conds, Float64.(soc))
 end
 
+"""Capacity (Ah) of each cell's entry test at 23 degC, keyed by cell_id."""
+function entry_capacity(cap)
+    out = Dict{String,Float64}()
+    for i in 1:nrow(cap)
+        if cap.kind[i] == ENTRY_KIND && cap.n_dis_rows[i] > 0 && !haskey(out, cap.cell_id[i])
+            out[cap.cell_id[i]] = cap.Q_Ah[i]
+        end
+    end
+    return out
+end
+
+"""t^z - t0^z, with the t0 = 0 case handled explicitly (0^z has an undefined derivative in z under ForwardDiff)."""
+powdiff(t, t0, z) = t0 > 0 ? t^z - t0^z : t^z
+
 """Fade 1 - Q_rel predicted by the model (generic over the element type, so ForwardDiff can differentiate it)."""
 function fade(theta::AbstractVector{T}, D::Design) where {T}
     z = theta[end]
     out = Vector{T}(undef, length(D.y))
     for i in eachindex(out)
         lr = theta[1] - theta[2] * 1e3 / R_GAS * D.arr[i] + (D.lvl[i] == 0 ? zero(T) : theta[2 + D.lvl[i]])
-        out[i] = exp(lr) * (D.t[i]^z - D.t0[i]^z)
+        out[i] = exp(lr) * powdiff(D.t[i], D.t0[i], z)
     end
     return out
 end
@@ -117,7 +148,17 @@ end
 """Saturated model: one free log rate per condition, shared exponent z. theta = [log_k_cond..., z]."""
 function fade_saturated(theta::AbstractVector{T}, D::Design) where {T}
     z = theta[end]
-    return [exp(theta[D.cond[i]]) * (D.t[i]^z - D.t0[i]^z) for i in eachindex(D.y)]
+    return [exp(theta[D.cond[i]]) * powdiff(D.t[i], D.t0[i], z) for i in eachindex(D.y)]
+end
+
+"""
+Saturated model with the rate itself as the parameter: theta = [k_cond..., z]. Unlike `fade_saturated` (log
+rate), a condition whose cells show zero or negative loss is representable; under the entry-test reference the
+5% SoC conditions at 10 and 23 degC have negative mean loss.
+"""
+function fade_saturated_lin(theta::AbstractVector{T}, D) where {T}
+    z = theta[end]
+    return [theta[D.cond[i]] * powdiff(D.t[i], D.t0[i], z) for i in eachindex(D.y)]
 end
 
 """Jacobian of the fade (n x p) at theta."""
@@ -163,7 +204,9 @@ function fit_nls(D, theta0; maxit=200, model=fade)
     end
     n, p = length(r), length(th)
     J = ForwardDiff.jacobian(res, th)
-    cov = (rss / (n - p)) * inv(J' * J)
+    JtJ = J' * J
+    # a rate driven to zero gives an exactly singular J'J; fall back to the pseudo-inverse so the fit is still returned
+    cov = (rss / (n - p)) * (try inv(JtJ) catch; pinv(JtJ) end)
     return (theta=th, cov=cov, rss=rss, n=n, p=p, resid=r, J=J)
 end
 
@@ -300,6 +343,77 @@ function cluster_bootstrap(D, theta_hat, B, rng; model=fade)
         end
     end
     return reduce(hcat, draws)'
+end
+
+"""
+Resample whole cells with replacement from the pooled set of cells (conditions are not held fixed), and refit.
+
+Unlike `cluster_bootstrap`, which resamples within each condition and so reproduces only within-condition cell
+variability, this scheme also carries condition-level lack of fit into the spread of the estimates.
+"""
+function pooled_cell_bootstrap(D, theta_hat, B, rng; model=fade)
+    rows_by_cell = [Int[] for _ in D.cell_ids]
+    for (i, c) in enumerate(D.cell) push!(rows_by_cell[c], i) end
+    cells = [c for c in eachindex(rows_by_cell) if !isempty(rows_by_cell[c])]
+    draws = Vector{Vector{Float64}}()
+    for _ in 1:B
+        rows = Int[]
+        for _ in cells
+            append!(rows, rows_by_cell[rand(rng, cells)])
+        end
+        try
+            push!(draws, fit_nls(subset_rows(D, rows), theta_hat; model=model).theta)
+        catch
+            continue
+        end
+    end
+    return reduce(hcat, draws)'
+end
+
+"""Residual bootstrap: fitted values plus residuals resampled iid over all rows (assumes independent errors)."""
+function residual_bootstrap(D, theta_hat, resid, B, rng; model=fade)
+    fitted_fade = (1 .- D.y) .- resid
+    n = length(resid)
+    draws = Vector{Vector{Float64}}()
+    for _ in 1:B
+        ystar = 1 .- (fitted_fade .+ resid[rand(rng, 1:n, n)])
+        try
+            push!(draws, fit_nls(with_y(D, ystar), theta_hat; model=model).theta)
+        catch
+            continue
+        end
+    end
+    return reduce(hcat, draws)'
+end
+
+"""
+Information carried by one cell when a cell-level random effect b ~ N(0, tau2) multiplies its fade.
+
+With F the Jacobian of the cell's fade (r x p) and mu its fade vector, the linearized covariance of the cell's
+observations is V = sigma2 I + tau2 mu mu', and by Sherman-Morrison
+
+    F' V^-1 F = (1/sigma2) [ F'F - tau2 / (sigma2 + tau2 |mu|^2) (F'mu)(F'mu)' ].
+
+For tau2 = 0 this is the usual F'F / sigma2. (Eq. (Mcell) of MIHAI/oed_formulation.tex.)
+"""
+function cell_information(F::AbstractMatrix, mu::AbstractVector, sigma2, tau2)
+    G = F' * F
+    tau2 == 0 && return G ./ sigma2
+    v = F' * mu
+    return (G .- (tau2 / (sigma2 + tau2 * dot(mu, mu))) .* (v * v')) ./ sigma2
+end
+
+"""Cluster-level information of a design: the sum of `cell_information` over its cells."""
+function fim_cluster(D, theta; model=fade, sigma2=1.0, tau2=0.0)
+    J = nls_jacobian(D, theta; model=model)
+    mu = model(theta, D)
+    p = length(theta)
+    M = zeros(p, p)
+    for c in unique(D.cell)
+        rows = findall(==(c), D.cell)
+        M .+= cell_information(J[rows, :], mu[rows], sigma2, tau2)
+    end
+    return M
 end
 
 """

@@ -1,165 +1,73 @@
-# The design optimization problem, written out
+# The design optimization problem
 
-For Mihai Anitescu, following the Dec 4 meeting. Nathan Hu. Code: `julia/src/Designs.jl`,
-`julia/scripts/design_optimizer.jl`.
+Nathan Hu. Rewritten 2026-12-17 to follow `MIHAI/oed_formulation.tex`; the Dec 4 version of this file posed an
+integer program with tangent-plane cuts, which the advisor's note shows is unnecessary.
+Code: `julia/scripts/design_sdp.jl` (solver), `julia/src/CalendarModel.jl` (`cell_information`, `fim_cluster`).
 
-**Summary.** Choosing how many battery cells to test at each candidate condition is an integer program with a
-convex objective and one linear constraint. Integer variables: 36 to 576. The objective costs microseconds to
-evaluate and has a closed-form gradient. So it is a small mixed-integer convex problem, and the
-relax / linearize / MILP recipe from the meeting should give a provably optimal design.
+**Summary.** Choosing where to put N new cells is a semidefinite program in the design weights: linear
+objective, linear matrix inequalities, a few hundred variables, matrices of size at most 9. It solves to global
+optimality in seconds with an off-the-shelf solver, and the weights are then rounded to whole cells.
 
-## 1. Setting
+## 1. Ingredients
 
-- A fitted regression model `y = f(x, t; theta) + noise` with `p` parameters (`p` = 4 for storage aging,
-  7 for cycling aging). `x` is the test condition, `t` the measurement time.
-- Round 1 is done. It gives an estimate `theta_hat`, a noise variance `sigma^2`, and an information matrix
-  `M0` (p x p, positive definite).
-- Round 2 has `N` new cells to place. There is a finite list of `C` candidate conditions `x_1, ..., x_C`
-  (a grid over temperature, charge level, and for cycling also charge rate, discharge rate, depth of
-  discharge).
-- One cell tested at condition `c`, measured at the fixed check-up times `t_1..t_m`, contributes the
-  information matrix
+- Candidate conditions `x_1..x_C` (36 for storage, 576 for cycling), `N` new cells (12 and 36), design weights
+  `w_c >= 0` with `sum_c w_c = 1`; `N w_c` is the number of cells at candidate `c`.
+- **Per-cell information with a cell random effect.** A cell's fade is `mu * exp(b)`, `b ~ N(0, tau^2)`, plus
+  noise of variance `sigma^2`. With `F` the Jacobian of the cell's fade and `mu` its fade vector,
 
-      M_c = (1/sigma^2) * sum_j  g_cj g_cj',     g_cj = d f(x_c, t_j; theta) / d theta  at theta_hat.
+      M_c = (1/sigma^2) [ F'F - tau^2 / (sigma^2 + tau^2 |mu|^2) (F'mu)(F'mu)' ].
 
-  `M_c` is p x p, positive semidefinite, and is computed once (automatic differentiation). It is data for
-  the optimization, not a variable.
+  For `tau = 0` this is the usual `F'F / sigma^2`. For large `tau` a single cell carries no information about
+  its own rate level, however many check-ups it gets; rate parameters are then learned only from differences
+  between cells. `tau` and `sigma` come from the mixed fit of the saturated mean structure.
+- **Information of a design:** `M(w) = M0 + N sum_c w_c M_c`, linear in `w`. `M0` is the pilot information.
+- **Criterion:** `Psi(w) = tr(M(w)^-1 W)` with `W = L L'` chosen on purpose:
+  - the paper's parameter-individual target: `L` has one unit column per targeted parameter;
+  - a predictive target: `W` is the average over a use distribution of `c c'`, with `c` the gradient of log
+    predicted fade at a use condition and horizon.
+- **Detectability:** the maintained model is augmented by one discrepancy parameter `gamma` (an extra term it
+  lacks). `M_aug(w)` is the information of the augmented model, and the design must keep at least `kappa` of
+  information about `gamma`.
 
-## 2. The problem
+## 2. The program
 
-**Variables.** `n_c` = number of new cells placed at candidate `c`, for `c = 1..C`. Nonnegative integers.
+    minimize    sum_k u_k
+    subject to  [ M(w)   L_k ]
+                [ L_k'   u_k ]  >= 0        for each column L_k of L     (so u_k >= L_k' M(w)^-1 L_k)
+                M_aug(w) - kappa E_gamma >= 0                              (detectability)
+                sum_c w_c = 1,  w >= 0
 
-**Constraints.**
+`>= 0` means positive semidefinite; `E_gamma` selects the discrepancy parameter. Everything is linear in
+`(w, u)`, so this is a semidefinite program. Averaging over prior draws of theta (Bayesian) or taking the worst
+case over a finite set (maximin) keeps it one.
 
-    sum_c n_c = N                      (all cells are used)
-    n_c >= r_c                         (optional: cells reserved for validation, "compromise design")
-    n_c <= u_c                         (optional: channel limits; not used so far)
+## 3. What is solved, in order
 
-**Information of a design.** Cells are independent, so information adds up, and it is linear in `n`:
+1. `kappa = 0`: the optimal design for the chosen target. Cross-check against the softmax optimizer.
+2. The largest achievable `kappa`, by maximizing it subject to the same constraints.
+3. A sweep `kappa = rho * kappa_max`, `rho` from 0 to 0.9. The price of insurance is `Psi(rho) / Psi(0)`.
+4. Rounding to `N` whole cells (Pukelsheim), scored with the same criterion.
+5. The designs actually run in stage 2 (grid and pi-OED), scored with the same criterion.
 
-    M(n) = M0 + sum_c n_c M_c.
+Numerical note: parameters differ in scale by orders of magnitude, so every matrix is rescaled to unit diagonal
+before it reaches the solver, and the objective is normalized by its value at the uniform design.
 
-**Objective (minimize).** Four versions, all functions of `M(n)` only:
+## 4. First check (Python / cvxpy, storage arm, target theta0, tau = 0.05)
 
-| Name | Objective | Meaning |
-| --- | --- | --- |
-| Parameter-individual (the paper's) | `sum_{i in T} [M(n)^-1]_ii` | variance of the target parameters `T` |
-| D-optimal | `-log det M(n)` | volume of the confidence ellipsoid |
-| Bayesian | average of the above over draws of `theta` | hedge against a wrong `theta_hat` |
-| Maximin over models | `max_k  phi_k(n) / phi_k*` | hedge against a wrong model form; `k` runs over 2-3 candidate models, `phi_k*` is model k's own optimum |
+| Design for 12 new cells | SD(theta0) |
+| --- | --- |
+| Optimum under cluster-level information: 81% at 10 degC / 80%, 19% at 45 degC / 80% | 87.6 |
+| Optimum under naive information (94% at 17.5 degC / 80%), scored with cluster-level information | 100 |
+| Realized stage-2 grid | 120.2 |
+| Realized stage-2 pi-OED (all cells at 23 degC / 80%) | 121.6 |
 
-**Sizes.**
+The detectability floor is not binding until `rho` is near 0.9 on this arm, where it costs a factor 1.6 in
+variance and spreads the design over five conditions.
 
-| Sub-study | p | C (candidates) | N (new cells) |
-| --- | --- | --- | --- |
-| Storage aging | 4 | 36 | 16 |
-| Cycling aging | 7 | 576 | 36 |
+## 5. Open choices
 
-## 3. Nature of the objective
-
-- **Convex in `n`** (with integrality relaxed). `M(n)` is linear in `n`; `M -> [M^-1]_ii`, `M -> trace(M^-1)`
-  and `M -> -log det M` are convex on positive definite matrices. An average of convex functions is convex
-  (Bayesian), and a max of convex functions with positive scalings is convex (maximin).
-- **Finite everywhere on the feasible set**, because `M0` is positive definite, so `M(n)` is never singular.
-- **Smooth**, with closed-form gradient:
-
-      d/dn_c  [M^-1]_ii   = - [M^-1 M_c M^-1]_ii
-      d/dn_c  -log det M  = - trace(M^-1 M_c)
-
-  The maximin objective is a max of smooth functions (nonsmooth, but handled with one epigraph variable).
-- **Cheap.** One evaluation is a p x p inverse with p <= 8, plus C small matrix products for the gradient.
-- **Not convex in `theta`.** Everything is evaluated at fixed `theta_hat` ("locally optimal design"). The
-  Bayesian version averages over `theta`; it does not optimize over it.
-
-So the only hard part is integrality. The continuous relaxation is a convex program.
-
-## 4. What I do now
-
-1. Relax `n` to real numbers. Write `n = N * softmax(a)` and minimize over `a` with L-BFGS
-   (ForwardDiff gradients, a few restarts).
-2. Round to integers with Pukelsheim's efficient rounding.
-3. Improve by moving one cell at a time between candidates while the objective decreases.
-
-Weak points: the softmax reparameterization destroys convexity in the optimization variable; there is no
-bound on how far the rounded design is from the true integer optimum; with N = 16 or 36 and an optimal
-relaxed design that concentrates on a few points, rounding is not a small perturbation.
-
-## 5. The recipe from the meeting, applied to this problem
-
-**Step 1. Relaxation in JuMP.** Minimize `phi(w)` over `w >= 0`, `sum w = N` directly (Ipopt, with the
-gradient above supplied or by JuMP's automatic differentiation). Gives `w*` and a lower bound `phi(w*)` on
-the integer optimum.
-
-**Step 2. Piecewise-linear approximation.** Because `phi` is convex, every tangent plane lies below it:
-
-    phi(n) >= phi(n_k) + grad phi(n_k)' (n - n_k)      for all n.
-
-**Step 3. Mixed-integer linear program.**
-
-    minimize    eta
-    subject to  eta >= phi(n_k) + grad phi(n_k)' (n - n_k),   k = 1..K
-                sum_c n_c = N,   n_c integer,   r_c <= n_c <= u_c
-
-Solve with HiGHS through JuMP. Start with the tangent at `w*` (K = 1).
-
-**Why this can be made exact here.** The tangent planes are global under-estimators, so the MILP optimum
-`eta*` is a lower bound on the true integer optimum, and `phi` evaluated at the MILP solution is an upper
-bound. Add the tangent at the new solution and re-solve. The gap closes in finitely many rounds (this is
-Kelley's cutting-plane method / outer approximation). So the output is a design with a certificate, not a
-heuristic. Convexity is what makes this work; that is the reason for section 3.
-
-**Step 4. Starting point.** The relaxed optimum `w*`, or the asymptotic design from the Yu-Anitescu paper,
-supplies the first tangent planes and a good first integer candidate (my rounded design gives the initial
-upper bound).
-
-Sketch (untested):
-
-```julia
-using JuMP, HiGHS, LinearAlgebra
-
-info(n) = M0 + sum(n[c] * Ms[c] for c in eachindex(Ms))
-phi(n)  = (Mi = inv(info(n)); sum(Mi[i, i] for i in target))
-function grad(n)
-    Mi = inv(info(n))
-    [-sum((Mi * Ms[c] * Mi)[i, i] for i in target) for c in eachindex(Ms)]
-end
-
-function exact_design(n0, N; tol=1e-6, maxit=200)
-    model = Model(HiGHS.Optimizer); set_silent(model)
-    @variable(model, n[1:length(Ms)] >= 0, Int)
-    @variable(model, eta >= 0)
-    @constraint(model, sum(n) == N)
-    @objective(model, Min, eta)
-    best_n, best_val = n0, phi(n0)
-    nk = float.(n0)
-    for _ in 1:maxit
-        g = grad(nk)
-        @constraint(model, eta >= phi(nk) + sum(g[c] * (n[c] - nk[c]) for c in eachindex(Ms)))
-        optimize!(model)
-        nk = round.(value.(n))
-        val = phi(nk)
-        val < best_val && ((best_n, best_val) = (nk, val))
-        best_val - objective_value(model) <= tol * best_val && break
-    end
-    return best_n, best_val, objective_value(model)      # design, upper bound, lower bound
-end
-```
-
-## 6. Questions
-
-1. Is plain outer approximation (section 5) the right tool at this size, or would you go straight to a
-   mixed-integer conic formulation (the variance objective is second-order-cone representable) with an
-   off-the-shelf solver such as Pajarito?
-2. The cycling problem has 576 integer variables but only N = 36 cells and p = 7 parameters, so an optimal
-   design uses few conditions. Is there a standard way to exploit that sparsity (column generation, or
-   restricting the MILP to candidates near the support of `w*`)?
-3. Your point that the design is computed from Fisher information, which my simulations show is the wrong
-   variance here. If each cell has its own random effect, cells are still independent, so information is
-   still additive: `M_c` becomes `J_c' V_c^-1 J_c` with `V_c = sigma^2 I + tau^2 f_c f_c'` (linearized).
-   The problem keeps exactly the structure above, with different `M_c`. Is that the natural way to make the
-   design "honest", or would you design against the sandwich variance directly (which is not linear in `n`)?
-4. Real test plans have constraints I have not modeled, the main one being that a climate chamber holds one
-   temperature, so the number of distinct temperatures is limited. That adds binary variables and linking
-   constraints, which the MILP form handles naturally. Worth including in the thesis, or out of scope?
-5. How does the asymptotic construction in your paper with Jing Yu map onto a problem with a finite
-   candidate list and N this small?
+- The use distribution for the predictive target (code default: uniform over the candidate grid, horizon at
+  the end of the check-up schedule, relative fade).
+- The discrepancy term (code default: quadratic SoC for storage; charge-rate x temperature for cycling).
+- Whether the check-up schedule should be a design variable, given that extra check-ups on a cell add little
+  information about rate parameters.
