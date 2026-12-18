@@ -1,0 +1,44 @@
+% =====================================================================
+\section{Warning Signs from Pilot Data}\label{sec:checks}
+The four checks of \cref{sec:checks-def} are computed on stage-1 data for both sub-studies, with the published model forms under the entry-test reference. \Cref{tab:checks} collects the thresholded quantities.
+
+\begin{table}[H]
+\centering\small
+\caption{Checks computed from stage-1 data only. For cycling the two values are for the charge- and the discharge-rate exponent. Cut-offs are those of \texttt{prereg/thresholds\_2026-12-17.md}, set after the outcomes were known. Generated from \texttt{results/c1/}.}\label{tab:checks}
+\input{generated/tab_checks}
+\end{table}
+
+Under the decision rule of the threshold file (optimal design not recommended if $D_1$ is flagged, or if two or more of the other rows are), no row is flagged for storage and every row is flagged for cycling. Because the cut-offs were chosen with these outcomes in view, this shows that the checks are consistent with one study; it does not validate them.
+
+\subsection{$D_1$: the earlier headline did not survive}\label{sec:d1}
+On December 4 the share of each target's variance along the single smallest-eigenvalue direction of the Fisher matrix was 1\% for the storage target against 99.8\% for the cycling target, two orders of magnitude apart. That contrast came from the first-RPT data convention and from scaling the Jacobian by $|\theta|$. Under the entry-test reference the same shares are \ShareCal\% for the storage target against \ShareCycCh\% and \ShareCycDch\% for the two cycling targets, and in scale-free terms the storage target is the more collinear one: its variance inflation factor is \VifCal{} against \VifCycCh{} and \VifCycDch{} (\cref{tab:d1}). The two spectra are about equally sloppy in correlation coordinates, $\log_{10}(\lambda_{\max}/\lambda_{\min})=\SlopCalCorr$ for storage and \SlopCycCorr{} for cycling; the gap in $|\theta|$ coordinates (\SlopCalRel{} against \SlopCycRel; \cref{fig:spectra}) is produced by the near-zero charge-rate exponent.
+
+What does separate the arms is simpler. The Fisher relative standard deviation of the storage target is \RelSDCal\%; for the cycling targets it is \RelSDCycCh\% and \RelSDCycDch\%, and once the information is counted per cell (\cref{sec:d4}) these become \CellRelSDCal\% against \CellRelSDCycCh\% and \CellRelSDCycDch\%. The cycling targets were barely distinguishable from zero in the pilot. $D_1$ is restated accordingly as the cell-level relative standard deviation of the target.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\textwidth]{fig_c1_spectra.png}\hfill
+\includegraphics[width=0.49\textwidth]{fig_c1_support.png}
+\caption{Left: Fisher spectra on stage 1 in $|\theta|$-scaled coordinates for four model forms. Right: the proposed pi-OED conditions, by distance to the nearest stage-1 condition in normalized factor space and by prediction leverage relative to the largest stage-1 leverage.}\label{fig:spectra}
+\end{figure}
+
+\subsection{$D_2$: adequacy in degree, and support of the proposed points}\label{sec:d2}
+The lack-of-fit test rejects both maintained models against the saturated one: $\LofCal$ ($p=\LofPCal$) for storage and $\LofCyc$ for cycling. As a go/no-go test on the model it therefore does not separate the arms, which was already the case for the per-SoC model (\cref{sec:prelim-calfit}). It separates in degree: adjusted $R^2$ is \RsqCal{} for storage and \RsqCyc{} for cycling, and the reduced cycle model without the two C-rate factors fits almost as well as the full one (\RsqCycReduced).
+
+The sharper use of $D_2$ is on the support of the design that is being proposed. The storage pi-OED condition is at normalized distance \DistCal{} from the nearest pilot condition and has leverage ratio \LevCal. The \LevCycN{} cycling pi-OED test points are at distances \DistCycMin--\DistCycMax, none has a pilot condition within 0.25, and their leverage ratio runs from \LevCycMin{} to \LevCycMax, with \LevCycNMax{} points at the maximum: they extrapolate at twice the largest leverage of any pilot condition (\cref{fig:spectra}, right). This is the quantitative counterpart of \cref{sec:prelim-design}.
+
+\subsection{$D_3$: noise}\label{sec:d3}
+Storage residuals are light-tailed (excess kurtosis \KurtCal; Shapiro--Wilk $p=\ShapCal$) with no trend of $|\text{residual}|$ in fitted loss ($t=\HetTCal$). Cycling residuals are heavy-tailed (excess kurtosis \KurtCyc; Shapiro--Wilk $p=\ShapCyc$) and grow with the loss ($t=\HetTCyc$). By \eqref{eq:cellmodel}, noise proportional to the accumulated loss is what a cell effect on the rate produces, so the heteroskedasticity is not a separate pathology: it is the signature of $\tau$, and $D_3$ calibrates $D_4$.
+
+\subsection{$D_4$: information per measurement against information per cell}\label{sec:d4}
+\begin{table}[H]
+\centering\small
+\caption{$D_4$ for every parameter of the published model forms on stage 1: naive variance divided by per-cell variance. Values near 1 mean that counting RPTs as independent is harmless for that parameter. Generated from \texttt{results/c1/d4\_cluster\_ratio.csv}.}\label{tab:d4}
+\input{generated/tab_d4}
+\end{table}
+With $\sigma$ and $\tau$ from the saturated mixed fit, $\hat\sigma=\SigCal$ and $\hat\tau=\TauCal$ for storage, and $\hat\sigma=\SigCyc$ and $\hat\tau=\TauCyc$ for cycling. For the targets, $D_4=\DfourCal$ for storage and \DfourCycCh, \DfourCycDch{} for cycling: the naive information overstates what is known about the storage target by \OverstateCal\% and about the cycling targets by a factor of \OverstateCycMin{} to \OverstateCycMax.
+\begin{itemize}
+  \item \textbf{The pattern is that of \eqref{eq:saturation}.} Every rate-type parameter loses information; the time and throughput exponents do not ($D_4=\DfourCalTime$ and \DfourCycThroughput). It is also the pattern of the coverage study, which was not designed to test it: Fisher under-covers the rate parameters and over-covers the time exponent (\cref{tab:cov}).
+  \item \textbf{Sensitivity to $\tau$.} For storage the estimate from the published form itself, \TauOwnCal, agrees with the saturated one. For cycling it is \TauOwnCyc, \TauCycRatio{} times larger, the difference being condition-level misfit absorbed into the cell effect; with it $D_4$ falls to \DfourOwnCycCh{} and \DfourOwnCycDch. The saturated value is used throughout.
+  \item \textbf{Consequence for the published comparison.} The published storage ratio \GainPub{} is close to what the row-independent information predicts (0.68 in the Python cross-check \texttt{src/checks/sdp\_check.py}); with per-cell information the predicted ratio is \PredRatioCal{} (\cref{sec:design-cal}).
+\end{itemize}

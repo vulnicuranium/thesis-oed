@@ -1,0 +1,28 @@
+% =====================================================================
+\section{Discussion}\label{sec:discussion}
+
+\subsection{What the results say about the three questions}
+\textbf{\RQ1 (admissibility).} Four quantities computed from the pilot separate the two sub-studies (\cref{tab:checks}), and three of them have a reading within one formulation: $D_3$ calibrates the cell effect, $D_4$ measures how far the naive information is from the per-cell one, and $D_1$, restated at cell level, says whether the target is estimated well enough to be worth targeting. But the premise of the question has shifted. The storage ``success'' is between \GainMin{} and \GainMax{} depending on the uncertainty method, and the cycling ``failure'' is reported on a reciprocal scale on which a standard deviation has no stable value. A check that predicts a verdict is only as good as the verdict. The more defensible statement is that the published verdicts depend on three choices\dash the uncertainty method, the parameterization, and whether information is counted per measurement or per cell\dash and that the methods of \cref{sec:method} fix all three.
+
+\textbf{\RQ2 (validity).} At three cells per condition, Fisher intervals cover \CovFisherRateMin--\CovFisherFiveMax{} for most rate parameters and the cell bootstrap \CovBootMin--\CovBootMax; a mixed model reaches \CovMixedMin--\CovMixedMax{} when the model is right and is unreliable when it is wrong. The bootstrap-to-Fisher gap is produced by clustering under a correct model and is not a diagnostic of misspecification. Which cluster-aware interval to recommend is open until the coverage grid is run.
+
+\textbf{\RQ3 (robustness).} Posed as a semidefinite program with per-cell information, the second-stage design has a global optimum that neither realized arm is close to (\RatioCalPi--\RatioCalGrid{} times the optimal variance for storage, \RatioCycPi--\RatioCycGrid{} for cycling). Keeping the ability to detect a model error costs almost nothing up to half of what is achievable. The realized cycling pi-OED arm kept the least of it.
+
+\subsection{Limitations}
+\begin{itemize}
+  \item \textbf{The cycle-aging table is not reproduced.} $\theta_0$ is off by a factor of \CycThZeroRatioMin{} to \CycThZeroRatioMax{} and the depth-of-discharge parameter does not match under any reading. The statement that the rate exponents are near zero holds under every variant tried, but the reciprocal reading is an inference from the numbers, not confirmed by the authors.
+  \item \textbf{One dataset, outcomes known.} The cut-offs of the four checks were set after the Stroebl outcomes were seen. They are consistent with one study and validated on none.
+  \item \textbf{No outlier removal, free amplitude.} Both differ from the paper and neither is specified there.
+  \item \textbf{Local designs.} The design program is solved at the pilot estimate; the realized designs are scored under the same model that the checks call inadequate for cycling.
+  \item \textbf{The cell effect.} For cycling the two estimates of $\tau$ differ by a factor of \TauCycRatio, and $D_4$ scales with $\tau^2$.
+  \item \textbf{Coverage under a wrong model} is judged against a target that moves with the design.
+\end{itemize}
+
+\subsection{Remaining work}
+\begin{enumerate}
+  \item Run the coverage grid with the sandwich, the wild cluster bootstrap-$t$ and both profile intervals, for both sub-studies; fix the reference uncertainty method.
+  \item Evaluate the certificate \eqref{eq:cert} for both sub-studies: supremum over pilot bootstrap draws, a finite family of model errors calibrated on saturated-model residuals, and a control design at equal budget.
+  \item Write to the authors about the constants, the parameterization, the bootstrap blocks and the removed points; close or document the cycle-aging reproduction.
+  \item Tag the cut-off file, then open the Severson and Sandia datasets and apply the checks unchanged.
+  \item Replace the remaining November numbers in \cref{sec:prelim-calfit} by fits under the entry-test reference.
+\end{enumerate}

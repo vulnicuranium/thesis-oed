@@ -1,0 +1,206 @@
+% =====================================================================
+
+\section{Data and Reproduction of the Published Tables}\label{sec:data}
+
+\subsection{Stroebl multi-stage aging dataset (primary)}\label{sec:data-stroebl}
+\textbf{What it is.} 279 Samsung INR21700-50E cells (4.9\,Ah) aged under 71 test points in two stages (141 cells in S1, 138 in S2); calendar (132 cells, 22 test points, six cells each) and cycle (147 cells, 49 test points, three cells each) sub-studies; S1 non-model-based (FF / cLH); S2 split into a non-model-based arm (S2a), a pi-OED arm (S2b), and, for calendar aging only, a third \emph{manually chosen} arm; periodic RPTs of three scopes; raw cycler time series as CSV with per-cell metadata, CC-BY-4.0 on figshare \cite{stroebl2024}. \Cref{tab:design} gives the design by arm.
+
+\textbf{Calendar factors.} $T\in\{10,23,45\}^\circ$C and SoC $\in\{5,20,50,80,100\}\%$, but S1 covers only 11 of the 15 combinations: SoC 5, 50, and 100\% at all three temperatures, and SoC 20 and 80\% at 45\,$^\circ$C only. S2a fills three of the gaps (10\,$^\circ$C/20\%, 10\,$^\circ$C/80\%, 23\,$^\circ$C/20\%); the pi-OED arm places all four of its test points at the remaining gap, 23\,$^\circ$C/80\%; the manual arm tests the new levels SoC 65\% and 90\% at 23 and 45\,$^\circ$C. The FF and pi-OED arms of S2 stay at SoC $\le80\%$ after the non-monotonic behavior above 80\% in S1 \cite{stroebl2026}; the manual arm goes to 90\%.
+
+\textbf{Cycle factors.} $T\in\{23,35,45\}^\circ$C (three levels), SoC$_{\max}\in[0.2,0.8]$, $C_{\mathrm{ch}}\in[0.05,1.0]$, $C_{\mathrm{dch}}\in[0.05,2.0]$, DoD $\in[0.2,0.6]$ \cite{stroebl2026}, with DoD constrained by SoC$_{\max}$ (high DoD only at high SoC$_{\max}$). \ph{Check the continuous factor ranges against the released metadata, which suggest DoD values below 0.2.} The twelve pi-OED test points use only four distinct conditions, all at the high-stress corner (\cref{sec:prelim-design}). Outliers were flagged by the authors (2.56\% of calendar points) \cite{stroebl2026}.
+
+\begin{table}[H]
+\centering\small
+\caption{Design of the Stroebl campaign by sub-study, stage, and arm, as reconstructed from the released metadata (\texttt{experiments\_meta.csv}).}\label{tab:design}
+\begin{tabular}{@{}llllrr@{}}
+\toprule
+Sub-study & Stage & Arm & Design & Cells & Test points \\
+\midrule
+Calendar & S1 & pilot & full factorial (11 of 15) & 66 & 11 \\
+Calendar & S2 & S2a & full factorial (gap filling) & 18 & 3 \\
+Calendar & S2 & S2b & pi-OED & 24 & 4 \\
+Calendar & S2 & manual & hand-chosen & 24 & 4 \\
+Cycle & S1 & pilot & conditioned Latin hypercube & 75 & 25 \\
+Cycle & S2 & S2a & conditioned Latin hypercube & 36 & 12 \\
+Cycle & S2 & S2b & pi-OED & 36 & 12 \\
+\midrule
+\multicolumn{4}{@{}l}{Total} & 279 & 71 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Pipeline (done).} The figshare record (version 1) holds 280 files: the metadata table and one zip per cell. All files were checked against figshare's MD5 checksums (279 match; one has a mismatched published checksum but the correct size and an intact archive). Each zip holds one cell's entry test (ET, at 10/23/45\,$^\circ$C), alternating cycling blocks and RPTs (check-up CU; extended check-up exCU), and an end test (AT). Capacity at each RPT is computed as $\int |I|\,dt$ over the 1C capacity discharge (step code 22, 4.15$\to$2.50\,V); throughput for cycle cells is $\int|I|\,dt$ summed over the cycling blocks before each RPT and reported as equivalent full cycles, EFC $=$ Ah$/(2\times4.9)$. The result is a tidy table of 2{,}766 RPT records for all 279 cells (cell, arm, stress factors, RPT index and kind, date, capacity, EFC); counts reconcile exactly with the paper (279 cells, 71 test points). Three data pitfalls had to be resolved: (i) each file name is reused for two different cells, one per stage; (ii) the authors' internal cell serial is not unique (261 distinct values for 279 cells), so cells are identified by file name plus stage, with stage inferred from the measurement start date (141 cells started in Sep--Oct 2021, 138 in Dec 2022--Feb 2023); (iii) a few per-test metadata files are missing or contain malformed dates, which affect only those tests.
+
+\textbf{Why it is ideal.} It is the only public dataset with an OED arm and a matched control arm; the fitted models, estimates, bootstrap SDs, and FIM values are published (Tables D.2--D.3 of \cite{stroebl2026}), so the first task is exact reproduction; and the S1/S2 split makes a genuine \emph{prospective-style} validation of \RQ1 possible: compute diagnostics on S1 only, predict, then check against S2.
+
+\textbf{How it is used here.} (a) The published fits are reproduced under the paper's data convention (\cref{sec:convention,sec:repro-cal,sec:repro-cyc}). (b) The checks $D_1$--$D_4$ are computed on S1 alone (\cref{sec:checks}). (c) The fitted models serve as simulation truths for the coverage study (\cref{sec:coverage}). (d) The second-stage design is re-solved as a convex program and the designs actually run are scored against it (\cref{sec:designs}). The four calendar pi-OED test points are four replicates of one storage condition (23\,$^\circ$C, 80\% SoC; 24 cells, of which 12 have regular check-ups). \ph{Find out from \cite{stroebl2024,stroebl2026} what the manual calendar arm was for.}
+
+\subsection{Severson et al.\ (MATR) LFP fast-charging dataset}
+\emph{Not yet opened; planned for March--April, after the cut-off file is tagged.} 124 commercial LFP/graphite cells cycled to failure under 72 fast-charging protocols, cycle lives from roughly 150 to 2{,}300 \cite{severson2019}. \textbf{Role:} a second chemistry and a second failure regime (fast charging) for \RQ2 simulation truths and for \RQ3 retrospective design: treating the full-corpus fit as ground truth $\theta^*$, candidate designs select $k$-cell subsets and their realized error and coverage are compared with what the criteria predicted. Limitation: single temperature, so the Arrhenius parameter is not identifiable here\dash itself a useful \RQ1 test case. \ph{Parse via BatteryML; extract capacity-vs-cycle per cell; confirm protocol metadata.}
+
+\subsection{Sandia National Laboratories commercial-cell study}
+\emph{Not yet opened.} LFP, NCA, and NMC cells cycled over a grid of discharge rate, DoD, and temperature for multiple years \cite{preger2020}, hosted on batteryarchive.org. \textbf{Role:} the temperature variation Severson lacks, so the activation-energy parameter is identifiable; cross-chemistry check of whether the \RQ1 diagnostic transfers. \ph{Download from batteryarchive.org; harmonize capacity units and RPT cadence across chemistries.}
+
+\subsection{Data-to-question map}
+\begin{tabularx}{\textwidth}{@{}p{3.4cm} L L L@{}}
+\toprule
+\textbf{Corpus} & \RQ{1} Admissibility & \RQ{2} Coverage & \RQ{3} Robust design \\
+\midrule
+Stroebl (calendar + cycle) & Primary validation: S1 $\to$ predict S2 outcome & Simulation truths from published fits; real-data replicate structure & Counterfactual redesign of S2b \\
+Severson (LFP) & Non-identifiability test case (no temperature variation) & Subsampling coverage under heterogeneity & Retrospective $k$-cell design benchmark \\
+Sandia (multi-chemistry) & Transfer of diagnostic across chemistries & Heteroskedastic/long-horizon noise & Compromise-plan evaluation with temperature \\
+\bottomrule
+\end{tabularx}
+
+All data are public; nothing lab-owned is used.
+
+\subsection{A first look at the Stroebl data}\label{sec:prelim}
+\Cref{sec:prelim-design,sec:prelim-cal,sec:prelim-cycle,sec:prelim-noise} are model-free: the design as actually run, the capacity-fade curves, and the replicate noise. The curves use the regular RPTs only (CU and exCU) and report capacity relative to each cell's first regular RPT. The entry and end tests follow a different protocol and read systematically differently from the neighboring check-ups (for one calendar cell the end test reads 0.04\,Ah below the last CU taken 13 days earlier, about six times that cell's normal fade rate). The published fits nevertheless take the entry test as the capacity reference; \cref{sec:convention} returns to this.
+
+\subsection{Where the OED designs placed their cells}\label{sec:prelim-design}
+\Cref{fig:design} shows the 49 cycle-aging test points in the five-dimensional factor space. The two non-model-based arms spread over the space as a Latin hypercube should, with the triangular SoC$_{\max}$--DoD region imposed by the physical constraint DoD $\le$ SoC$_{\max}$. The pi-OED arm does something entirely different: all twelve of its test points (36 cells) sit at one corner of the space, $T=45\,^\circ$C, SoC$_{\max}=0.8$, DoD $=0.6$\dash the maximum of each range\dash and vary only the two targeted factors, at four extreme combinations of charge and discharge rate: $(C_{\mathrm{ch}},C_{\mathrm{dch}})\in\{(1.00,2.00),(0.24,2.00),(1.00,0.26),(0.20,0.44)\}$. This is the classical shape of a locally optimal design (vary the targeted factors as far apart as possible; set the nuisance factors to maximum signal), and it mirrors the ADT finding that optimal plans concentrate on the fewest, most extreme levels \cite{limyum2011}.
+
+The pilot stage supported that corner with a single test point (three cells), at moderate C-rates $(0.8, 0.6)$. Each pi-OED factor value lies within the range S1 covered, but the \emph{combination}\dash fast charging at 45\,$^\circ$C, high SoC, and high DoD\dash was never tested in S1. The design therefore relied on the model's separable, interaction-free structure (\cref{sec:models}) to transfer C-rate effects estimated elsewhere in the space to the region where physically the strongest interactions are expected (lithium plating and heating under fast charge). The calendar pi-OED arm is a useful contrast: its four test points share one interior condition, 23\,$^\circ$C/80\% SoC, bracketed by S1 data at the same temperature (SoC 50 and 100\%) and at the same SoC (45\,$^\circ$C)\dash and that arm succeeded.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{fig0_cycle_design.png}
+\caption{Cycle-aging design: the 49 test points by arm in every pair of the five stress factors (off-diagonal: scatter, $x$ = column factor, $y$ = row factor; diagonal: histogram of test points). Gray: S1 cLH pilot; blue: S2 cLH control; red: S2 pi-OED. All pi-OED points lie at $T=45\,^\circ$C, SoC$_{\max}=0.8$, DoD $=0.6$ and differ only in the two C-rates.}\label{fig:design}
+\end{figure}
+
+\subsection{Calendar aging}\label{sec:prelim-cal}
+\Cref{fig:cal} shows the stage-1 calendar fade curves. Four features matter for the model \eqref{eq:cal}:
+\begin{enumerate}
+  \item \textbf{Temperature dominates.} Cells at 45\,$^\circ$C lose up to about 5\% of capacity in 260 days; at 10 and 23\,$^\circ$C the loss stays below about 2\%. This is the effect $\theta_0^{\mathrm{cal}}$ is meant to capture.
+  \item \textbf{The SoC effect is non-monotonic at 45\,$^\circ$C.} SoC 80\% fades as fast as or faster than SoC 100\% for most of the test, the behavior that led the authors to restrict S2 to SoC $\le80\%$ \cite{stroebl2026}. The power law $(\mathrm{SoC}/\mathrm{SoC}_{\mathrm{ref}})^{\theta_1}$ cannot represent it.
+  \item \textbf{10 and 23\,$^\circ$C look alike.} At SoC 100\%, both temperatures reach about 0.98 after roughly 250--300 days, whereas a single Arrhenius term predicts a clear gap. If this holds in the fit, $\theta_0^{\mathrm{cal}}$ is identified almost entirely by the 45\,$^\circ$C cells.
+  \item \textbf{Replicates agree closely, and curves are concave} (steep early, flattening later), consistent with $t^{\theta_2}$, $\theta_2<1$.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig1_calendar_s1.png}
+\caption{Calendar aging, stage 1: relative capacity vs.\ storage time, one panel per storage temperature, one line per cell, colored by storage SoC.}\label{fig:cal}
+\end{figure}
+
+\subsection{Cycle aging}\label{sec:prelim-cycle}
+\Cref{fig:cyc} shows relative capacity against equivalent full cycles for the three cycle-aging arms. By their last RPT, cells reached between 336 and 4{,}888 EFC (median 1{,}628). The pi-OED cells fade much faster per cycle (about 0.88 at 1{,}500 EFC, where most S1 cells are still above 0.92); part of this is calendar aging at 45\,$^\circ$C accumulated during cycling, which the EFC axis does not separate. The pilot arm is heterogeneous and already contains the irregular trajectories the authors describe: one 23\,$^\circ$C cell falls to 0.93 within about 250 EFC, and one 45\,$^\circ$C cell bends sharply near 4{,}000 EFC to 0.78. One or two S2 control cells show a step drop near 2{,}300 EFC, which looks like a test interruption rather than aging and will be flagged before fitting.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig2_cycle_by_arm.png}
+\caption{Cycle aging by design arm: relative capacity vs.\ equivalent full cycles (EFC), one line per cell, colored by ambient temperature. Dotted line: 80\% end-of-life threshold.}\label{fig:cyc}
+\end{figure}
+
+\Cref{fig:pi} separates the pi-OED arm by its four C-rate conditions, which all share the same temperature, SoC$_{\max}$, and DoD. The arm splits cleanly. Both low-charge-rate conditions ($C_{\mathrm{ch}}\approx0.2$) fade almost linearly with tight replicates. Both 1C-charge conditions show a \emph{knee}: with slow discharge (0.26C), the cells fade normally for about 350 EFC and then drop to about 0.85 by 700 EFC; with fast discharge (2.0C), the knee comes later (about 700--1{,}000 EFC) and is less consistent across cells. A plausible reading of the ordering is that slow discharge lengthens each cycle, so per EFC the cell spends more time at 45\,$^\circ$C and high SoC\dash an interaction between charge rate and time at temperature.
+
+This bears directly on the published diagnosis. The authors found the targeted C-rate factors ``not statistically significant'' \cite{stroebl2026}. In the raw data the charge rate has a large effect at this corner, but a non-smooth one: a regime change that a power law in throughput with separable multiplicative factors cannot produce. A fit that averages knee and non-knee cells would let the C-rate parameters absorb the mismatch, which is consistent with the drift of $\theta_3$ from $-12.8$ to $-284.6$ and the tenfold growth of its SD. My working hypothesis is therefore that the cycle failure is primarily a model-adequacy (R1) failure at the design points OED chose, rather than an inherently insensitive factor. This is to be tested by fitting the published model with and without an interaction or knee term, and, for \RQ1, by asking whether stage-1 data alone\dash which include the single corner test point at 0.8C charge\dash already signal the problem. \Cref{sec:recip} adds a second reading that does not depend on the knee: the published parameters are reciprocals of exponents that are close to zero, and the standard deviation of such a reciprocal has no stable value.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{fig2b_pi_by_crate.png}
+\caption{The pi-OED cycle arm (45\,$^\circ$C, SoC$_{\max}$ 0.8, DoD 0.6) by C-rate condition; $n$ = number of cells. Both 1C-charge conditions develop a knee; the low-charge-rate conditions fade almost linearly.}\label{fig:pi}
+\end{figure}
+
+\subsection{Replicate noise}\label{sec:prelim-noise}
+\Cref{fig:noise} plots, for every test point and RPT, the standard deviation of relative capacity across replicate cells against the mean capacity lost. This is a model-free first version of $D_3$: under the homoscedastic noise that the FIM \eqref{eq:fim} assumes, the cloud would be flat.
+\begin{itemize}
+  \item \textbf{Typical noise is small:} median replicate SD is 0.058\% of initial capacity for calendar and 0.106\% for cycle aging.
+  \item \textbf{Calendar noise is flat} over its loss range (0--5\%): close to the FIM assumption.
+  \item \textbf{Cycle noise grows with degradation,} from about 0.05\% below 2\% loss to about 0.3\% at 8--15\% loss, roughly proportional to the loss: heteroskedastic.
+  \item \textbf{Cycle noise is heavy-tailed:} about 30 points sit at 1--7\%, 10--50 times the typical SD. They come from individual replicate cells diverging from their siblings (an early knee, or one cell aging far less), e.g.\ at one S1 test point one cell is at 0.966 after about 4{,}100 EFC while its two replicates are at about 0.88, and at one pi-OED condition replicates differ by about 0.09 at the same throughput.
+\end{itemize}
+Together with \cref{sec:prelim-cycle}, this gives a data-level counterpart of the R2 failure reported by the authors: calendar noise is light-tailed and roughly homoscedastic, where OED succeeded; cycle noise grows with degradation and has heavy tails driven by cell-to-cell differences in knee onset, where OED failed. It also argues for the random-effects term $b_{ij}$ in the model of \cref{sec:setting} and for heteroskedastic and heavy-tailed noise conditions in the \RQ2 simulation.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{fig3_replicate_noise.png}
+\caption{Replicate noise vs.\ degradation: standard deviation of relative capacity across replicate cells at the same test point and RPT (log scale) against the mean capacity lost, for calendar (green) and cycle (red) test points with at least three replicates. RPTs are aligned by their order within each cell.}\label{fig:noise}
+\end{figure}
+
+
+\subsection{Capacity reference: the entry test}\label{sec:convention}
+The model-free figures above normalize each cell to its first regular RPT and leave out the entry test. The published fits do not. The paper measures capacity loss from the entry test at $t=0$: its virtual check-up schedule starts at day 0 and continues at days 35, 63, and so on, which is the entry test followed by the regular check-ups. Writing $Q_j(t)$ for the capacity of cell $j$,
+\begin{equation}\label{eq:lossdef}
+y_j(t)=1-\frac{Q_j(t)}{Q_j^{\mathrm{ref}}},\qquad
+Q_j^{\mathrm{ref}}=\begin{cases}Q_j(\text{entry test},\ t=0) & \text{the paper; this thesis,}\\ Q_j(\text{first regular RPT},\ t\approx 35\text{--}89\ \text{d}) & \text{my earlier fits.}\end{cases}
+\end{equation}
+The entry test reads about 0.8\% above the first regular RPT on average (mean capacity ratio 0.992 over the storage cells; \texttt{src/checks/cal\_repro.py}). Total loss at the mild conditions is of the same size, so the choice of origin changes the fit. All fits of the published model forms in this thesis use the entry-test reference: loss relative to the entry test, time and throughput counted from zero, every regular RPT kept. The per-SoC model of \cref{sec:prelim-calfit} and the coverage simulation built on it still use the first-RPT reference, under which they were run.
+
+\subsection{Reproduction of the storage table}\label{sec:repro-cal}
+\Cref{tab:d2} compares the published storage estimates with mine for the paper's three cases: Case~1 is stage~1 alone, Case~2 adds the stage-2 control arm (S2a), and Case~3 adds the stage-2 pi-OED arm (S2b) instead. The model is \eqref{eq:cal} with a free amplitude (\cref{sec:models-fitted}), fitted by least squares with no outlier removal.
+
+\begin{table}[H]
+\centering\small
+\caption{Storage aging: published estimates (Table~D.2 of \cite{stroebl2026}) and this reproduction. Generated from \texttt{results/repro/}.}\label{tab:d2}
+\input{generated/tab_d2}
+\end{table}
+
+\begin{itemize}
+  \item $\theta_1$ and $\theta_2$ agree with the published values to within \CalThOneMaxDiff{} and \CalThTwoMaxDiff. $\theta_0$ is \CalThZeroLowMin--\CalThZeroLowMax\% low, with the same ordering across the three cases. The Fisher relative standard deviation of $\theta_0$ on stage~1 is \CalFisherRelSD\% against the published \CalFisherRelSDPub\%.
+  \item The cell counts are right. The paper states 33 channels in stage~1 (11 test points, three cells each). The released data hold 66 stage-1 storage cells, of which 33 have regular check-ups and 33 have only an entry and an end test. With the paper's restriction to SoC $\le80\%$, that leaves \CalCellsA, \CalCellsB{} and \CalCellsC{} cells in the three cases.
+  \item $\theta_1$ enters as a reciprocal, as printed in the paper's storage model: my fitted exponent $p_1=1/\theta_1$ reproduces the published $\theta_1$.
+  \item The remaining gap in $\theta_0$ has two candidate causes that the paper does not specify: Palm et al.\ fix the amplitude from an end-of-life capacity \cite{palm2022}, whereas mine is free, and the authors remove outliers (2.56\% of calendar points), whereas I remove none. \ph{Ask the authors for the constants of their Eqs.~(18) and (21) and for the list of removed points; email drafted in \texttt{notes/}.}
+\end{itemize}
+
+\subsection{The storage gain under six uncertainty methods}\label{sec:gain}
+The published comparison is a ratio of two bootstrap standard deviations of $\theta_0$: \GainPub{} for Case~3 over Case~2, the ``28\% reduction''. The paper calls its method a blockwise bootstrap and does not say what one block is. \Cref{tab:sdtheta,fig:gain} recompute the standard deviation of $\theta_0$ from the same three fits under six methods, defined in \cref{sec:uq}.
+
+\begin{table}[H]
+\centering\small
+\caption{Storage aging: standard deviation of $\theta_0$ by uncertainty method, and the ratio of the optimal-design case to the control case. $B=1000$ for the bootstrap rows. Generated from \texttt{results/repro/sd\_by\_method\_calendar.csv}.}\label{tab:sdtheta}
+\input{generated/tab_sd_theta0}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.66\textwidth]{fig_gain_by_method.png}
+\caption{Ratio of the standard deviation of $\theta_0$ in Case~3 (stage 1 plus pi-OED arm) to that in Case~2 (stage 1 plus control arm) under six uncertainty methods. Below 1 means the optimal design helped.}\label{fig:gain}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{The published values sit on the row-independent methods.} The published Case~2 and Case~3 standard deviations are close to the Fisher and residual-bootstrap rows, which treat every RPT as an independent observation (ratios \GainFisher{} and \GainResid).
+  \item \textbf{Cluster-aware methods disagree with each other.} The sandwich and the wild cluster bootstrap give standard deviations \SandwichOverPubPi{} to \SandwichOverPubGrid{} times the published ones and a larger gain (\GainSandwich, \GainWild); pooled cell resampling gives \GainPooled. Resampling cells within each condition gives \GainWithin: no gain. That scheme holds the conditions fixed, so it sees only cell-to-cell spread, and twelve more cells at one condition do not reduce the between-condition uncertainty that drives $\theta_0$.
+  \item \textbf{No single method reproduces all the published standard deviations} (\cref{tab:pubsd}): $\theta_2$ follows the within-condition cell bootstrap, $\theta_0$ in Cases~2--3 follows Fisher, and $\theta_0$ in Case~1 follows neither. The pooled cell bootstrap is unstable in Case~1, where some resamples lose a temperature level.
+\end{itemize}
+Whether the storage arm ``succeeded'' therefore depends on the method, and the two families of cluster-aware methods bracket the published answer from both sides. \Cref{sec:coverage} asks which of them can be trusted at this sample size; \cref{sec:designs} gives the value predicted by the design theory once information is counted per cell (\PredRatioCal).
+
+\subsection{The cycle-aging table}\label{sec:repro-cyc}
+\Cref{tab:d3} does the same for cycle aging, fitting total capacity loss with the published form \eqref{eq:cyc} under the entry-test reference. I estimate the exponents $e_2$, $e_3$, $e_4$ of charge rate, discharge rate and depth of discharge directly and $p_1=1/\theta_1$ for SoC.
+
+\begin{table}[H]
+\centering\footnotesize
+\caption{Cycle aging: published estimates (Table~D.3 of \cite{stroebl2026}) against this reproduction, written ``published / mine''. For the SoC and the two C-rate parameters the published value is shown as its reciprocal. RPT records: \CycRows; root-mean-square error of my fits: \CycRmseAll. Generated from \texttt{results/repro/}.}\label{tab:d3}
+\setlength{\tabcolsep}{4.5pt}
+\input{generated/tab_d3}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Matches.} The throughput exponent $\theta_5$ in Case~1 and the SoC exponent in Cases~1 and~3.
+  \item \textbf{Does not match.} $\theta_0$ is off by a factor of \CycThZeroRatioMin{} to \CycThZeroRatioMax, and the depth-of-discharge parameter fits neither a direct nor a reciprocal reading. The Fisher relative standard deviations on stage~1 are \CycFisherRelSDCh\% and \CycFisherRelSDDch\% for the charge and discharge rate against the published 23.8\% and 9.5\%; relative standard deviation is unchanged to first order by $\theta\mapsto1/\theta$, so this is not a labelling difference.
+  \item \textbf{Tried without success} (\texttt{src/checks/repro\_cycle\_variants.py}): subtracting a calendar-aging component before fitting moves $\theta_0$ toward the published range but breaks the other exponents; trimming residuals beyond three robust standard deviations lowers the root-mean-square error from \CycRmseA{} to 0.0058 (published 0.0042) without moving $\theta_0$.
+  \item \textbf{Robust across every variant.} The two C-rate exponents stay within 0.1 of zero: in this model, charge and discharge rate have almost no effect on total loss.
+\end{itemize}
+The cycle-aging table is therefore not reproduced, and every statement about cycle aging below carries that caveat.
+
+\subsection{Exponents and reciprocals}\label{sec:recip}
+The published C-rate parameters are large ($\theta_2\approx10$--20, $\theta_3\approx-13$ to $-285$), and their reciprocals are of the size of my fitted exponents (\cref{tab:d3}): $e_3$ agrees with $1/\theta_3$ in Case~1 and $e_2$ with $1/\theta_2$ in Case~3, while the sign of $e_2$ differs in Cases~1--2, where it is within 1.5 sandwich standard errors of zero. If the paper reports $\varphi=1/e$, then by the delta method
+\begin{equation}\label{eq:recip}
+\Var(\hat\varphi)\approx\Bigl(\frac{\partial\varphi}{\partial e}\Bigr)^{2}\Var(\hat e)=\frac{\Var(\hat e)}{e^{4}},
+\end{equation}
+which grows without bound as $e\to0$ whatever the design does to $\Var(\hat e)$. The published standard deviations already behave this way before any optimal design enters: for $\theta_2$ they are 57.6, 2.10 and 38.0 in Cases~1--3, and for $\theta_3$ 2.72, 32.5 and 399.6.
+
+\begin{table}[H]
+\centering\small
+\caption{Cycle aging: standard deviation of the fitted C-rate exponents in Case~2 (with the control arm) and Case~3 (with the pi-OED arm), by method, and the published standard deviations of $\theta_2$, $\theta_3$ for comparison. Generated from \texttt{results/repro/sd\_by\_method\_cycle.csv}.}\label{tab:cycsd}
+\input{generated/tab_cyc_sd}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{fig_cycle_sd.png}\\[0.4em]
+\includegraphics[width=0.92\textwidth]{fig_recip_hist.png}
+\caption{Top: standard deviation of the two C-rate exponents in Case~2 and Case~3 under the six methods. Bottom: within-condition cell-bootstrap draws (\RecipDraws{} per case) of the discharge-rate exponent $e_3$ and of its reciprocal.}\label{fig:recip}
+\end{figure}
+
+On the exponent scale the pi-OED arm did what it was designed to do: under all six methods the standard deviation of both targeted exponents is smaller in Case~3 than in Case~2, by \CycRedMin--\CycRedMax\% (ratios \CycRatioMin--\CycRatioMax; \cref{tab:cycsd}). The standard deviation of the reciprocal has no stable value. In a within-condition cell bootstrap it is \RecipSDDchTwo{} in Case~2 and \RecipSDDchThree{} in Case~3 for the discharge rate, and \RecipSDChTwo{} and \RecipSDChThree{} for the charge rate, set by the few draws that fall near zero (\RecipNearZeroShare\% of the Case-3 draws of $e_3$ are within 0.01 of zero; \cref{fig:recip}). That is the scale on which the paper reports a \CycPubBlowThree- to \CycPubBlowTwo-fold increase. The reported failure is therefore at least partly a property of the parameterization: a criterion defined on a reciprocal is driven by how close the estimate is to zero, not by the design.

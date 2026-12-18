@@ -1,0 +1,92 @@
+% =====================================================================
+%  Certifying Optimal Experimental Design for Battery Aging
+%  Statistics Honors Thesis (STAT 29900) -- working draft
+%  Nathan Chenwei Hu; adviser Prof. Mihai Anitescu
+%
+%  Compile from this folder:  pdflatex thesis && pdflatex thesis
+%  Tables and in-text numbers are generated from ../results/ by
+%  scripts/make_numbers.py into generated/; do not type them by hand.
+%  Sections 1-3 and the first half of Section 5 reuse proposal v4.
+% =====================================================================
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\IfFileExists{lmodern.sty}{\usepackage{lmodern}\newcommand{\MicrotypeOpts}{}}{\newcommand{\MicrotypeOpts}{expansion=false}}
+\usepackage[margin=1in,top=0.9in,bottom=0.9in]{geometry}
+\expandafter\usepackage\expandafter[\MicrotypeOpts]{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,longtable,array,ragged2e}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[dvipsnames]{xcolor}
+\usepackage[colorlinks=true,linkcolor=BrickRed,citecolor=RoyalBlue,urlcolor=RoyalBlue,linktoc=all,backref=page,
+  pdftitle={Certifying Optimal Experimental Design for Battery Aging},pdfauthor={Nathan Chenwei Hu}]{hyperref}
+\usepackage{hyphenat}
+\usepackage{cleveref}
+\renewcommand*{\backref}[1]{}
+\renewcommand*{\backrefalt}[4]{\ifcase #1 (not cited)\or (cited on p.~#2)\else (cited on pp.~#2)\fi}
+
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalfont\normalsize\itshape\bfseries}{\thesubsubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.6ex plus 0.4ex}{0.8ex}
+\titlespacing*{\subsection}{0pt}{1.1ex plus 0.3ex}{0.5ex}
+\titlespacing*{\subsubsection}{0pt}{0.9ex plus 0.3ex}{0.4ex}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.2ex,topsep=0.4ex,parsep=0pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=0.2ex,topsep=0.4ex,parsep=0pt}
+\setlength{\parskip}{0.5ex plus 0.2ex}
+\setlength{\parindent}{0pt}
+\newcolumntype{L}{>{\RaggedRight\arraybackslash}X}
+\renewcommand{\arraystretch}{1.12}
+\newcommand{\dash}{\,---\,}
+\newcommand{\ph}[1]{\textcolor{red}{\textbf{[TO DO: #1]}}}
+\newcommand{\RQ}[1]{\textbf{RQ#1}}
+\newcommand{\tr}{\operatorname{tr}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\psd}{\succeq}
+\newcommand{\T}{^{\!\top}}
+\graphicspath{{figs/}{../figs/}{../results/c1/}{../results/c2/}{../results/c3/}}
+
+\input{generated/numbers}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries Certifying Optimal Experimental Design\\[0.2em] for Battery Aging Characterization}\\[0.6em]
+  {\large Admissibility Checks, Validity of Uncertainty, and Designs with Insurance}\\[0.8em]
+  {\itshape Statistics Honors Thesis (STAT 29900)\dash working draft, December 18, 2026}\\[0.4em]
+  {\small Nathan Chenwei Hu}\\[0.4em]
+  {\small Advisor: Prof. Mihai Anitescu}\\[0.4em]
+  {\small Second Reader: Prof. Chibueze Amanchukwu}\\[0.4em]
+\end{center}
+
+\begin{abstract}
+\noindent Model-based optimal experimental design (OED) promises to make battery aging campaigns more informative per cell. The first prospective test on real cells, a 279-cell two-stage study by Stroebl et al., reported a split result: OED reduced the uncertainty of a targeted storage-aging parameter by 28\% and increased the uncertainty of targeted cycle-aging parameters by more than an order of magnitude. This thesis asks whether such outcomes can be anticipated from pilot data and avoided by design. Working from the public data, it finds that both published outcomes depend on the yardstick. The storage table is reproduced once capacity loss is measured from the entry test, and the ratio of the optimal-design to the control error bar then ranges from \GainMin{} to \GainMax{} across six ways of computing it. The cycle-aging table is not reproduced; in my fits the targeted rate exponents are at most \CycExpMaxAbs{} in absolute value, the published parameters behave like their reciprocals, and on the exponent scale the optimal-design arm reduced both target standard deviations by \CycRedMin--\CycRedMax\%. Counting information per cell instead of per measurement, the naive Fisher information overstates what is known about the storage target by \OverstateCal\% and about the cycling targets by a factor of \OverstateCycMin{} to \OverstateCycMax. With three cells per condition, Fisher intervals cover as little as \CovFisherRateMin{} at a nominal 0.95. The design problem is posed as one semidefinite program with per-cell information and a floor on the information about a model-error term; under it, the designs that were run have \RatioCalPi{} to \RatioCycGrid{} times the variance of the optimum, and the insurance is nearly free until it is demanded at more than half its maximum.
+\end{abstract}
+
+\vspace{0.3em}\hrule\vspace{0.4em}
+{\small \textbf{Status of this draft.} Sections 1--3 and the first calendar fit in \cref{sec:coverage} reuse the text of proposal v4, updated where the December re-analysis changed a fact. Sections 4--8 are new and report the Julia runs of December 17, 2026. Every table marked ``generated'' and every number in the new sections is produced from the result files by \texttt{draft/scripts/make\_numbers.py}. Red markers \ph{\ldots} are open items. Not yet done, and stated where they belong: the full coverage grid with the cluster-robust intervals, the certificate of \cref{sec:cert}, the average of the design program over pilot uncertainty, the reproduction of the cycle-aging table, and the two other datasets.}
+\vspace{0.3em}\hrule
+{\small\tableofcontents}
+\vspace{0.4em}\hrule\vspace{0.8em}
+
+\input{sections/01_introduction}
+\input{sections/02_background}
+\input{sections/03_data}
+\input{sections/04_methods}
+\input{sections/05_coverage}
+\input{sections/06_checks}
+\input{sections/07_designs}
+\input{sections/08_discussion}
+
+\appendix
+\input{sections/A_tables}
+\input{sections/B_reproducibility}
+
+\newpage
+\addcontentsline{toc}{section}{References}
+\input{references}
+
+\end{document}

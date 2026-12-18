@@ -1,0 +1,16 @@
+% =====================================================================
+\section{Reproducing the Numbers}\label{sec:app-repro}
+From the repository root, with \texttt{data/processed/capacity\_rpt.parquet} built by the notebooks:
+\begin{verbatim}
+J="julia -t auto --project=julia julia/scripts"
+$J/reproduce_tables.jl 1000        # results/repro
+$J/diagnostics_s1.jl               # results/c1
+$J/design_sdp.jl calendar          # results/c3
+$J/design_sdp.jl cycle             # results/c3
+python draft/scripts/cycle_recip_boot.py data/processed/capacity_rpt.parquet \
+       400 draft/generated/cycle_recip_boot.json
+python draft/scripts/make_numbers.py   # draft/generated: tables, macros
+python draft/scripts/make_figures.py   # draft/figs
+cd draft && pdflatex thesis && pdflatex thesis
+\end{verbatim}
+The coverage results of \cref{sec:coverage} are from the run of December 4, 2026 (\texttt{results/c2}). Console output of the December 17 runs is in \texttt{results/logs}. The reciprocal standard deviations and \cref{fig:recip} (bottom) come from the Python bootstrap above; a few other numbers are quoted from the Python cross-checks in \texttt{src/checks} and are marked where they appear.

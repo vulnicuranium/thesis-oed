@@ -1,0 +1,128 @@
+% =====================================================================
+\section{Methods}\label{sec:method}
+
+\subsection{Setting and the admissibility assumptions}\label{sec:setting}
+Let $Q(t;x,\theta)$ be a semi-empirical aging model (\cref{sec:models}) with stress condition $x$ and parameters $\theta\in\Theta\subset\mathbb R^p$. A campaign is a design $\xi=\{(x_i,n_i)\}_{i=1}^m$ subject to $\sum_i n_i\le N$ cells and a horizon of $M$ months, with RPTs at times $t_1<\dots<t_r$. Each cell contributes a vector of $r$ capacity losses; cells at the same condition differ by a cell-level effect and by measurement noise (\cref{sec:cellinfo}). Estimation is by nonlinear least squares or maximum likelihood; uncertainty by the methods of \cref{sec:uq}.
+
+Stroebl et al.\ state three prerequisites for OED to deliver its promised gain \cite{stroebl2026}: \textbf{R1} the model reflects the true behavior without redundant parameters; \textbf{R2} repeated measurements are homoscedastic normal around the model; \textbf{R3} pilot estimates are close enough to the truth for the computed design to be near-optimal. In their data, R1 failed in the cycle arm (inadequate fit, insensitive factors), R2 failed in the cycle arm (non-normal residuals), and R3 was questioned in the calendar arm (the $4\sigma$ non-overlap). These assumptions are stated qualitatively in the existing literature; the checks of \cref{sec:checks-def} turn them into numbers.
+
+The pi-OED problem the campaign solved is
+\begin{equation}\label{eq:pi}
+\min_{n\in\mathbb Z_{\ge0}^{C}}\ \bigl(\mathcal I(\hat\theta;\,\xi_{S1}\cup\xi_n)^{-1}\bigr)_{kk}\quad\text{s.t.}\ \sum_c n_c\le N,
+\end{equation}
+with $\mathcal I$ the Fisher information \eqref{eq:fim} and $k$ the parameter with the largest relative Fisher standard deviation at the pilot estimate. Three things are built into \eqref{eq:pi}: observations are independent with one variance; the objective means the same thing under any parameterization; and the model is correct. \Cref{sec:cellinfo,sec:criteria,sec:detect} drop them one at a time, and \cref{sec:sdp} collects what is left into one program.
+
+\subsection{Models as fitted}\label{sec:models-fitted}
+\textbf{Storage.} The published form \eqref{eq:cal}, written for capacity loss $y=1-Q_{\mathrm{rel}}$ with a free amplitude $A$ in place of $\mathrm{EOL}_C$ and $p_1=1/\theta_1$:
+\begin{equation}\label{eq:calfitted}
+y(t;T,\mathrm{SoC})=A\,\exp\!\Bigl[-\theta_0\Bigl(\frac1T-\frac1{T_{\mathrm{ref}}}\Bigr)\Bigr]\Bigl(\frac{\mathrm{SoC}}{\mathrm{SoC}_{\mathrm{ref}}}\Bigr)^{p_1}t^{\theta_2},
+\end{equation}
+with $T_{\mathrm{ref}}=296.15$\,K, $\mathrm{SoC}_{\mathrm{ref}}=0.5$ and $t$ in years. Parameters: $(\log A,\theta_0,p_1,\theta_2)$.
+
+\textbf{Cycling.} The published form with the same amplitude and SoC conventions and with throughput in place of time:
+\begin{equation}\label{eq:cyc}
+y=A\,\exp\!\Bigl[-\theta_0\Bigl(\frac1T-\frac1{T_{\mathrm{ref}}}\Bigr)\Bigr]\Bigl(\frac{\mathrm{SoC}}{\mathrm{SoC}_{\mathrm{ref}}}\Bigr)^{p_1}\Bigl(\frac{C_{\mathrm{ch}}}{C_{\mathrm{ch,ref}}}\Bigr)^{e_2}\Bigl(\frac{C_{\mathrm{dch}}}{C_{\mathrm{dch,ref}}}\Bigr)^{e_3}\Bigl(\frac{\mathrm{DoD}}{\mathrm{DoD}_{\mathrm{ref}}}\Bigr)^{e_4}\Bigl(\frac{\mathrm{EFC}}{\mathrm{EFC}_{\mathrm{ref}}}\Bigr)^{\theta_5},
+\end{equation}
+with reference values 0.5C (charge rate), 1C (discharge rate), 0.4 (depth of discharge) and 1000 (equivalent full cycles). Parameters: $(\log A,\theta_0,p_1,e_2,e_3,e_4,\theta_5)$. The reference values are mine where the paper does not print them; they rescale $A$ and do not affect the exponents. The paper prints $\theta_2,\theta_3,\theta_4$ as exponents; \cref{sec:recip} argues that its numbers are reciprocals of $e_2,e_3$.
+
+\textbf{Saturated and augmented forms.} The \emph{saturated} model has one free rate per test condition and a shared time or throughput exponent; it is the reference for lack of fit and for estimating the cell effect. Two \emph{augmented} forms add one parameter $\gamma$ to the maintained model, for use in \cref{sec:detect}: for storage a quadratic SoC term, $\exp[\gamma(\mathrm{SoC}-0.5)^2]$ in the rate; for cycling a charge-rate by temperature interaction, $\theta_0\mapsto\theta_0+\gamma\log(C_{\mathrm{ch}}/C_{\mathrm{ch,ref}})$.
+
+\subsection{Estimation}\label{sec:estimation}
+Fixed-effect fits are nonlinear least squares by Levenberg--Marquardt with forward-mode automatic differentiation for the Jacobian $J=\partial\mu/\partial\theta$. The mixed model adds a normal random effect per cell on the log rate and is fitted by maximum likelihood, integrating the cell effect with adaptive Gauss--Hermite quadrature \cite{pinheiro1995}. No observations are removed.
+
+\subsection{Uncertainty methods}\label{sec:uq}
+Write $n$ for the number of rows (RPTs), $G$ for the number of cells, $p$ for the number of parameters, $r$ for the residual vector, and a subscript $g$ for the rows of cell $g$.
+\begin{itemize}
+  \item \textbf{Fisher.} $\hat V_{\mathrm F}=\hat\sigma^2(J\T J)^{-1}$ with $\hat\sigma^2=\mathrm{RSS}/(n-p)$: rows independent, one variance.
+  \item \textbf{Residual bootstrap.} Resample individual residuals over all rows, add them to the fitted values, refit. Rows independent.
+  \item \textbf{Cluster-robust sandwich.} With cells as clusters and the CR1 small-sample factor,
+  \begin{equation}\label{eq:sandwich}
+  \hat V_{\mathrm{CR1}}=\frac{G}{G-1}\,\frac{n-1}{n-p}\,(J\T J)^{-1}\Bigl[\sum_{g=1}^{G}J_g\T r_g r_g\T J_g\Bigr](J\T J)^{-1}.
+  \end{equation}
+  \item \textbf{Wild cluster bootstrap.} $y_g^*=\hat\mu_g+v_gr_g$ with one Rademacher sign $v_g=\pm1$ per cell; refit and take the standard deviation of the refits. It is defined even with one cell per condition. The bootstrap-$t$ version studentizes each refit by its own sandwich standard error and reads the interval from the quantiles of $t^*=(\hat\theta^*_k-\hat\theta_k)/\mathrm{se}^*_{\mathrm{CR1}}$ \cite{cameron2008}.
+  \item \textbf{Cell bootstrap, within condition.} Resample whole cells with replacement inside each test condition. With three cells per condition there are ten distinct resamples per condition.
+  \item \textbf{Cell bootstrap, pooled.} Resample whole cells over the entire design; a resample can lose a condition.
+  \item \textbf{Mixed model.} Wald intervals from the inverse Hessian of the marginal likelihood.
+  \item \textbf{Profile likelihood.} The interval $\{\theta_k: n_{\mathrm{eff}}\log[\mathrm{RSS}(\theta_k)/\mathrm{RSS}(\hat\theta)]\le\chi^2_{1,0.95}\}$ \cite{raue2009}, computed with $n_{\mathrm{eff}}=n$ (rows) and with $n_{\mathrm{eff}}=G$ (cells).
+\end{itemize}
+The first six are compared on the published fits in \cref{sec:gain,sec:recip}. Fisher, the within-condition cell bootstrap and the mixed model are in the coverage study of \cref{sec:coverage}; the sandwich, the wild bootstrap-$t$ and the two profile intervals are implemented and are the subject of the coverage grid that has not yet been run.
+
+\subsection{The cell effect and information per cell}\label{sec:cellinfo}
+A cell $j$ at condition $x_j$ is measured at $r$ RPTs. Let $\mu_j=\mu(x_j,\theta)\in\mathbb R^r$ be its mean loss vector. Both model forms are multiplicative in a rate, so a cell that ages a little faster than its neighbours does so at every RPT. With a cell effect $b_j$ on the log rate, to first order
+\begin{equation}\label{eq:cellmodel}
+y_j=(1+b_j)\,\mu_j+\varepsilon_j,\qquad b_j\sim N(0,\tau^2),\quad\varepsilon_j\sim N(0,\sigma^2I_r),\qquad\text{so}\qquad V_j=\sigma^2I_r+\tau^2\mu_j\mu_j\T.
+\end{equation}
+The replicate standard deviation at a condition is then $\sqrt{\sigma^2+\tau^2\|\mu\|^2/r}$, which grows with the accumulated loss once $\tau\mu\gg\sigma$: the pattern of \cref{fig:noise}. With $F_j=\partial\mu_j/\partial\theta\in\mathbb R^{r\times p}$, the information carried by one cell is, by the Sherman--Morrison identity,
+\begin{equation}\label{eq:mcell}
+M_j=F_j\T V_j^{-1}F_j=\frac1{\sigma^2}\Bigl[F_j\T F_j-\frac{\tau^2}{\sigma^2+\tau^2\|\mu_j\|^2}\,(F_j\T\mu_j)(F_j\T\mu_j)\T\Bigr].
+\end{equation}
+For $\tau=0$ this is the usual $F_j\T F_j/\sigma^2$. The column of $F_j$ that belongs to the log amplitude is $\mu_j$ itself, so as $\tau^2\|\mu_j\|^2/\sigma^2\to\infty$,
+\begin{equation}\label{eq:saturation}
+M_j\ \longrightarrow\ \frac1{\sigma^2}\Bigl[G_j-\frac{G_j\,e\,e\T G_j}{e\T G_j\,e}\Bigr],\qquad G_j=F_j\T F_j,\quad e=e_{\log A},
+\end{equation}
+which is singular along the rate direction. In that limit a single cell carries no information about its own rate level, however many RPTs it receives; rate-type parameters are learned only from differences between cells, and the within-cell time shape is unaffected. The naive information \eqref{eq:fim} values a cell at $r$ independent rows, so it over-prices extra RPTs and under-prices extra cells.
+
+The information of a set of cells is the sum of their $M_j$. $\sigma$ and $\tau$ are taken from the mixed fit of the saturated model, so that condition-level misfit of the parametric form is not counted as cell-to-cell variation.
+
+\subsection{Which functional to optimize}\label{sec:criteria}
+For a reparameterization $\varphi=h(\theta)$, $(\mathcal I_\varphi^{-1})_{kk}=(\partial\varphi_k/\partial\theta)\T\mathcal I_\theta^{-1}(\partial\varphi_k/\partial\theta)$: the parameter-individual criterion is the variance of one particular linear functional, and it changes with the coordinates. With $\varphi=1/e$ the criterion is $e^{-4}$ times that for $e$ (\cref{eq:recip}). All criteria used here have the form
+\begin{equation}\label{eq:psi}
+\Psi(w)=\tr\bigl(M(w)^{-1}W\bigr),\qquad W=LL\T,
+\end{equation}
+with the target stated through $W$:
+\begin{itemize}
+  \item \textbf{The paper's target,} on the exponent scale: $W_\pi=\sum_{k\in\text{targets}}e_ke_k\T$, i.e.\ the variance of $\theta_0$ for storage and the sum of the variances of $e_2$ and $e_3$ for cycling.
+  \item \textbf{A predictive target,} which does not depend on coordinates: $W_{\mathrm{pred}}=\frac1C\sum_{c=1}^Cg_cg_c\T$ with $g_c=\nabla_\theta\log y(x_c,t_{\mathrm{end}};\hat\theta)$, the average over a use distribution of the variance of the log predicted loss at the end of the schedule. The use distribution is uniform over the candidate grid. \ph{Choose and justify a use distribution; a warranty-type condition is the natural alternative.}
+\end{itemize}
+
+\subsection{Model error and detectability}\label{sec:detect}
+If the truth is $\mu+\delta$ with $\delta\ne0$, the least-squares estimand is the projection of the truth onto the model under the design, and it moves when the design moves:
+\begin{equation}\label{eq:drift}
+\frac{\partial\theta^*}{\partial w_c}=M(w)^{-1}F_c\T V_c^{-1}\delta_c .
+\end{equation}
+$M(w)^{-1}$ amplifies along poorly determined directions, so adding cells where the model is wrong moves the estimand most where it was least well determined; this is the mechanism of \cite{white2016}. Comparing $\hat\theta$ before and after a second stage then compares two different quantities.
+
+To keep the ability to notice such an error, augment the maintained model by a discrepancy parameter $\gamma$ (\cref{sec:models-fitted}) and partition the information of the augmented model into $\theta$ and $\gamma$ blocks. The information about $\gamma$ after profiling out $\theta$ is the Schur complement, and the design is required to keep at least $\kappa$ of it:
+\begin{equation}\label{eq:schur}
+S(w)=M_{\gamma\gamma}-M_{\gamma\theta}M_{\theta\theta}^{-1}M_{\theta\gamma}\ \ge\ \kappa .
+\end{equation}
+This is the formal version of the compromise plans of \cite{limyum2011}: the design must retain the power to find out that the model it was optimized under is wrong.
+
+\subsection{The design program}\label{sec:sdp}
+Let $x_1,\dots,x_C$ be candidate conditions, $w$ the share of the $N$ new cells at each, $M_c$ the per-cell information \eqref{eq:mcell} of one cell at $x_c$ on the pilot's RPT schedule, and $M_0$ the per-cell information of the pilot. Then $M(w)=M_0+N\sum_cw_cM_c$ is linear in $w$, and with $L_k$ the columns of $L$ the design problem is
+\begin{equation}\label{eq:sdp}
+\begin{aligned}
+\min_{w,\,u}\quad&\sum_{k=1}^Ku_k\\
+\text{s.t.}\quad&\begin{pmatrix}M(w)&L_k\\L_k\T&u_k\end{pmatrix}\psd0,\qquad k=1,\dots,K,\\
+&M_{\mathrm{aug}}(w)-\kappa\,E_\gamma\psd0,\\
+&\textstyle\sum_cw_c=1,\quad w\ge0 .
+\end{aligned}
+\end{equation}
+The first constraint is the Schur-complement form of $u_k\ge L_k\T M(w)^{-1}L_k$, so the objective equals $\Psi(w)$ at the optimum; the second is \eqref{eq:schur} written as a linear matrix inequality, with $E_\gamma$ selecting the discrepancy parameter. Everything is linear in $(w,u)$: \eqref{eq:sdp} is a semidefinite program \cite[Sec.~7.5]{boyd2004}, solved to global optimality, with no restarts and no integer variables.
+
+\textbf{What is solved.} (1) $\kappa=0$: the optimal design for the target. (2) The largest achievable $\kappa$, by maximizing it under the same constraints. (3) A sweep $\kappa=\rho\,\kappa_{\max}$ for $\rho\in\{0,0.05,0.1,0.2,0.3,0.5,0.7,0.9\}$; the \emph{price of insurance} is $\Psi(w^\star_\rho)/\Psi(w^\star_0)$. (4) The same target optimized with the naive information ($\tau=0$) and scored with the per-cell information. (5) Rounding of the weights to $N$ whole cells by efficient rounding \cite{pukelsheim1992}. (6) The designs actually run in stage~2, scored with the same criterion, $\tr[(M_0+M_{\mathrm{run}})^{-1}W]$.
+
+\textbf{Instances.} Storage: $N=12$ cells, $C=36$ candidates ($T\in\{10,17.5,23,30,37.5,45\}\,^\circ$C by SoC $\in\{5,20,35,50,65,80\}\%$). Cycling: $N=36$ cells, $C=576$ candidates (3 temperatures, 4 SoC levels, 4 charge rates, 4 discharge rates, 3 depths of discharge). The matrices are at most $8\times8$. Because the parameters differ in scale by orders of magnitude, every matrix is rescaled to unit diagonal before it reaches the solver and criterion values are recomputed in original units. The program is solved at the pilot estimate $\hat\theta$ only. \ph{Add the average over pilot bootstrap draws, or the worst case over the pilot confidence region; both keep the program convex.}
+
+\subsection{Four checks from pilot data}\label{sec:checks-def}
+All four are computed from stage-1 data and, for $D_2$ support, from the \emph{proposed} second-stage conditions, which are known before any second-stage capacity is measured.
+\begin{itemize}
+  \item $D_1$ \textbf{identifiability.} The Fisher spectrum and each target's relative standard deviation. Because scaling the Jacobian by $|\theta|$ is arbitrary for a parameter near zero or on a log scale, the spectrum is also computed in correlation coordinates (columns scaled by the Fisher standard deviation), together with the variance inflation factor $\mathrm{VIF}_j=(M^{-1})_{jj}M_{jj}$. The quantity that is thresholded is the cell-level relative standard deviation of the target, the Fisher relative standard deviation divided by $\sqrt{D_4}$.
+  \item $D_2$ \textbf{adequacy and support.} The lack-of-fit $F$-test of the maintained model against the saturated one and the adjusted $R^2$; and, for each proposed condition $x$, the distance to the nearest pilot condition in normalized factor space and the prediction leverage $g(x)\T(J\T J)^{-1}g(x)$ of the end-of-schedule loss, relative to the largest leverage among pilot conditions.
+  \item $D_3$ \textbf{noise.} Shapiro--Wilk test, excess kurtosis, and the $t$-statistic of the regression of $|\text{residual}|$ on fitted loss.
+  \item $D_4$ \textbf{clustering.} For a target $c$, the factor by which the naive information overstates what is known:
+  \begin{equation}\label{eq:d4}
+  D_4(c)=\frac{c\T\bigl(\sum_jF_j\T F_j/\sigma^2\bigr)^{-1}c}{c\T\bigl(\sum_jM_j\bigr)^{-1}c}\in(0,1].
+  \end{equation}
+\end{itemize}
+Cut-offs and a decision rule are recorded in \texttt{prereg/thresholds\_2026-12-17.md}. They were set after the Stroebl outcomes were known, so on this dataset they describe; they become a test only on a dataset opened after the file is tagged.
+
+\subsection{The admissibility certificate}\label{sec:cert}
+The checks are heuristics. The formulation supplies a sharper object. Let $w_0$ be the non-model-based control design at the same budget, $\hat\Theta_{1-\alpha}$ a confidence region from the pilot, $\mathcal D_{\hat\rho}$ a class of model errors calibrated on pilot residuals, and let $\Psi(w;\theta,\delta)$ include the bias that $\delta$ contributes through \eqref{eq:drift}. A design $w^\star$ is \emph{certified at margin $m$} if
+\begin{equation}\label{eq:cert}
+\sup_{\theta\in\hat\Theta_{1-\alpha},\ \delta\in\mathcal D_{\hat\rho}}\Psi(w^\star;\theta,\delta)\ \le\ (1-m)\,\Psi(w_0;\hat\theta,0).
+\end{equation}
+If no feasible design satisfies \eqref{eq:cert}, model-based design is not admissible for that target at that budget and the control design is the recommendation. $D_1$--$D_4$ are then cheap sufficient conditions for failure: $D_1$ is the amplification factor in \eqref{eq:drift}, $D_2$ support bounds $\delta$ at the proposed points, $D_3$ calibrates $V$, and $D_4$ says whether \eqref{eq:pi} was solved in the wrong metric. \ph{Not yet evaluated. Available so far: $\Psi(w^\star)$ and $\Psi(w_0)$ at the pilot estimate with $\delta=0$ (\cref{sec:designs}). Missing: the supremum over $\theta$, a calibrated class of $\delta$ with its bias term, and a control design at equal budget for storage.}
+
+\subsection{Software and reproducibility}
+Data preparation is in Python notebooks; estimation, intervals, checks and designs are in Julia (\texttt{julia/src}, \texttt{julia/scripts}), with JuMP \cite{lubin2023} and the SCS solver \cite{odonoghue2016} for \eqref{eq:sdp}. Python scripts in \texttt{src/checks} repeat the reproduction and the storage design independently. \Cref{sec:app-repro} lists the commands.

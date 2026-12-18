@@ -1,0 +1,36 @@
+% =====================================================================
+
+\section{Introduction}
+
+\subsection{Motivation}
+Every lithium-ion battery loses capacity as it is used, and how quickly depends on how it is used. Predicting that loss requires an \emph{aging model} whose parameters are estimated from \emph{aging campaigns}: batches of cells cycled for months under different controlled stress conditions while their capacity is measured. These campaigns are the slowest and most expensive instrument in battery research, and all the products downstream, e.g., lifetime prediction, warranty models, battery-management logic, and the degradation-aware dispatch of grid storage \cite{xu2018,shi2017}, inherit both the parameter values and their uncertainty. However, the campaigns themselves are usually designed by full-factorial grids or one-factor-at-a-time intuition \cite{stroebl2026}, methods that do not exploit what is already known about the system.
+
+\subsection{State of the art literature}
+Model-based \emph{optimal experimental design} (OED) proposes to fix this: choose the stress conditions and the number of cells at each so that the resulting data are maximally informative about the model parameters, in the sense of the Fisher information. The idea has been tried on batteries at increasing levels of realism\dash for electrochemical parameters within a single cell \cite{park2018,pozzi2019,ozkan2025,mikesell2025}, for calendar-aging parameters with physics-based models \cite{movahedi2023}, and for aging campaigns with polynomial models \cite{forman2012,mathieu2017,benmarzouk2016}. The decisive test came in 2024--2026, when Stroebl et al.\ ran a prospective, 279-cell, two-stage campaign explicitly built to compare OED against conventional designs \cite{stroebl2024}. The result was split: for \textbf{\textit{calendar aging}} (the degradation characteristics triggered during \textit{storage} of battery cells without external current flow), OED cut the uncertainty of the temperature parameter by 28\%. However, for \textbf{\textit{cycle aging}} (the degradation caused by repeated \textit{charge and discharge cycling} of battery cells), it \emph{increased} the uncertainty of the targeted parameters by more than an order of magnitude \cite{stroebl2026}. The authors attribute the failure to model inadequacy and insensitive parameters, and list as open problems the development of admissibility criteria, robust identification methods, and ``checklist-style thresholds'' for when OED may be applied \cite{stroebl2026}.
+
+\subsection{Research questions}
+This thesis takes the above diverging result as the starting point. The question is no longer \emph{whether} OED can help battery aging studies as it demonstrably can succeed (in the case of calendar aging) and demonstrably can fail (in the case of cycle aging). My question is whether the success of OED can be \emph{predicted in advance} and its failure can be \emph{prevented by design}:
+\begin{itemize}
+  \item \RQ{1} (\textbf{Admissibility}): Can the conditions under which OED improves parameter estimation be turned into quantitative diagnostics computable from pilot data alone, and do those diagnostics correctly predict the observed success (calendar) and failure (cycle) in the public Stroebl campaign?
+  \item \RQ{2} (\textbf{Validity}): Are the uncertainty statements produced under OED\dash bootstrap standard deviations, Cram\'er--Rao bounds, confidence intervals\dash actually valid, i.e.\ do they attain nominal coverage under the sample sizes, noise structures, and cell-to-cell heterogeneity of real campaigns?
+  \item \RQ{3} (\textbf{Robustness}): Can designs be constructed that hedge against model error\dash compromise and maximin designs imported from the accelerated-degradation-testing literature\dash and would they have averted the observed failure at acceptable efficiency cost?
+\end{itemize}
+
+
+\subsection{What the first results changed}\label{sec:changed}
+The research questions above take the published split at face value: a success to be predicted and a failure to be prevented. The re-analysis reported in \cref{sec:data} complicates both halves.
+\begin{itemize}
+  \item \textbf{The storage success depends on how the error bar is computed.} With the paper's data convention I recover the published storage estimates (\cref{sec:repro-cal}). The ratio of the standard deviation of the targeted parameter with the optimal-design arm to that with the control arm, published as \GainPub, is then between \GainMin{} and \GainMax{} across six uncertainty methods (\cref{sec:gain}). The published value sits on the methods that treat every measurement as independent.
+  \item \textbf{The cycling failure is reported on a reciprocal scale.} The published cycle-aging parameters behave like reciprocals of exponents that are close to zero. On the exponent scale the optimal-design arm reduced the standard deviation of both targeted parameters under every method I tried (\cref{sec:recip}). This rests on a cycle-aging fit that does not yet reproduce the published table, so it is a lead and not a settled result.
+\end{itemize}
+Both observations point to the same gap: the published comparison counts each capacity measurement as an independent observation, and it reports a criterion that changes with the parameterization. The methods of \cref{sec:method} remove both, by counting information per cell and by using a criterion defined on a stated target. \ph{Settle with the adviser whether \RQ1 stays ``predict the success and the failure'' or becomes ``the verdict depends on the yardstick, and here is an invariant one''.}
+
+\subsection{Contributions and organization}
+As the draft stands, the contributions are:
+\begin{enumerate}
+  \item a reproduction of the published storage table, with the cause of the earlier mismatch identified, and a comparison of six uncertainty methods on the published comparison (\cref{sec:data});
+  \item a coverage study of Fisher, bootstrap and mixed-model intervals at the campaign's sample size (\cref{sec:coverage});
+  \item four checks computable from pilot data, one of them new, that separate the two sub-studies (\cref{sec:checks});
+  \item the second-stage design problem solved as one semidefinite program with per-cell information and a floor on the information about a model-error term, and the designs that were run scored against its optimum (\cref{sec:designs}).
+\end{enumerate}
+The per-cell information matrix, the fourth check, the detectability constraint, the certificate and the formulation of the design problem as a single convex program are due to my adviser (M.~Anitescu, written note, December 2026). The implementation, the numerical results and the other analyses are mine. \Cref{sec:background} gives the background and reviews the literature; \cref{sec:data} describes the data and the reproduction; \cref{sec:method} states the methods; \cref{sec:coverage,sec:checks,sec:designs} report the three sets of results; \cref{sec:discussion} discusses what they do and do not show.

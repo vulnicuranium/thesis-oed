@@ -1,0 +1,95 @@
+% =====================================================================
+\section{Error Bars with Few Cells}\label{sec:coverage}
+\Cref{sec:gain} showed that the published storage comparison changes sign with the uncertainty method. This section asks which methods can be trusted at the campaign's sample size, by simulation with a known truth. It uses the per-SoC storage model below, fitted in November under the first-RPT reference (\cref{sec:convention}); the fit itself already shows the three standard errors disagreeing.
+
+\subsection{The per-SoC storage model: fit and three standard errors}\label{sec:prelim-calfit}
+\textbf{Data and model.} Of the 66 stage-1 calendar cells, only 33 (three per condition, 11 conditions) have regular check-ups; the other 33 have only entry and end tests and are excluded. This leaves 165 RPT records after the reference RPT of each cell. Capacity is normalized to the first regular RPT at time $t_0$, so the model is written for fade accrued after $t_0$ (time in years, $T_{\mathrm{ref}}=23\,^\circ$C):
+\begin{equation}\label{eq:calfit}
+Q_{\mathrm{rel}}(t)=1-k(T,\mathrm{SoC})\,\bigl(t^{z}-t_0^{z}\bigr),\qquad
+\log k=\log k_{\mathrm{ref}}-\frac{E_a}{R}\Bigl(\frac1T-\frac1{T_{\mathrm{ref}}}\Bigr)+g(\mathrm{SoC}).
+\end{equation}
+This has the structure of \eqref{eq:cal} ($E_a/R$ in the role of $\theta_0^{\mathrm{cal}}$, $z$ of $\theta_2^{\mathrm{cal}}$) but is not yet the published parameterization, so the estimates below are not directly comparable with Tables D.2--D.3 of \cite{stroebl2026}. Three forms of $g$ were fitted by nonlinear least squares: log-linear, $g=c\,(\mathrm{SoC}-0.5)$ (4 parameters); a free effect $\delta_s$ for each SoC level with SoC 50\% as baseline (7 parameters); and the latter plus an SoC-dependent activation energy, $E_a=E_{a,0}+\gamma(\mathrm{SoC}-0.5)$ (8 parameters). Each is tested for lack of fit against a saturated model with a free rate for each of the 11 conditions and a shared exponent $z$ (12 parameters).
+
+\textbf{The parametric forms do not fit} (\cref{tab:calfit,fig:calfit}). The log-linear SoC form leaves a residual SD of 0.38\% of capacity against 0.16\% for the saturated model, and its errors are structured by condition, as the non-monotonic SoC effect at 45\,$^\circ$C (\cref{sec:prelim-cal}) predicts. Free SoC effects halve the misfit but are still rejected, and an SoC-dependent activation energy does not help ($\hat\gamma=-11.4\pm3.0$\,kJ/mol, with the $F$-statistic unchanged). The residual $F$-tests treat 153 residual degrees of freedom as independent although observations are clustered in 33 cells, so they are anti-conservative; but a likelihood-ratio test between mixed models with a cell random effect (below) also rejects the per-SoC form against the saturated one (LRT $=78.8$ on 5 df, $p\approx10^{-15}$). The remaining misfit is therefore a condition-level effect that neither form captures; a different time law and a step in SoC at the graphite plateau are the next candidates. For \RQ1 this is a first, quantitative instance of $D_2$: the calendar model already fails a replicate-based lack-of-fit test on S1 data, even in the sub-study where OED succeeded, so model inadequacy alone cannot be the criterion that separates the two arms.
+
+\begin{table}[H]
+\centering\small
+\caption{Stage-1 calendar fit: lack of fit of three parametric SoC forms against the saturated model (11 conditions, 33 cells, 165 RPTs). Residual $F$-tests ignore clustering of RPTs within cells.}\label{tab:calfit}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+SoC form $g(\mathrm{SoC})$ & Parameters & Residual SD (\% $Q_0$) & Lack-of-fit test \\
+\midrule
+Log-linear, $c\,(\mathrm{SoC}-0.5)$ & 4 & 0.378 & $F(8,153)=100.5$, $p\approx10^{-57}$ \\
+Per-SoC level, $\delta_s$ & 7 & 0.220 & $F(5,153)=33.0$, $p\approx10^{-22}$ \\
+Per-SoC level $+$ $E_a(\mathrm{SoC})$ & 8 & \dash & $F(4,153)=35.2$, $p\approx10^{-20}$ \\
+Saturated (free rate per condition) & 12 & 0.155 & reference \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig4_calendar_fit.png}
+\caption{Stage-1 calendar data (points, one per cell and RPT) with the 4-parameter log-linear SoC fit of \eqref{eq:calfit} (solid) and the saturated fit with a free rate per condition (dashed), colored by storage SoC. Relative capacity is normalized to each cell's first regular RPT.}\label{fig:calfit}
+\end{figure}
+
+\textbf{Uncertainty: three methods disagree.} For the per-SoC model, \cref{tab:calse} compares Fisher (Gauss--Newton) standard errors with a pooled residual variance, a cell-level cluster bootstrap that resamples cells within condition ($B=1000$), and the inverse-Hessian standard errors of a nonlinear mixed model with a cell random effect on $\log k$, $b_c\sim N(0,\tau^2)$, fitted by maximum likelihood with adaptive Gauss--Hermite quadrature. The random effect is clearly needed ($\hat\tau=0.21$, $\hat\sigma=0.14\%$ of capacity; LRT for $\tau=0$: $59.1$, $p\approx10^{-14}$), and once it is included the standard errors of the rate parameters are 1.3--5 times the Fisher values, while the bootstrap lies in between (0.4--1.7 times Fisher). The point estimates also move: $\hat E_a$ falls from 23.1 to 19.9\,kJ/mol. One caution: with the saturated mean structure the fitted cell effect is only $\hat\tau=0.036$, so most of the $\hat\tau=0.21$ of the per-SoC mixed model is absorbed condition-level misfit rather than true cell-to-cell variation.
+
+\begin{table}[H]
+\centering\small
+\caption{Per-SoC calendar model, stage 1: estimates and standard errors from least squares (Fisher), the cell-cluster bootstrap ($B=1000$), and the mixed model with a cell random effect on $\log k$. $E_a$ in kJ/mol; $\delta_s$ are effects on $\log k$ relative to SoC 50\%.}\label{tab:calse}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Parameter & Est.\ (NLS) & Est.\ (mixed) & Fisher SE & Bootstrap SE & Mixed SE & Mixed/Fisher \\
+\midrule
+$\log k_{\mathrm{ref}}$ & $-3.673$ & $-3.741$ & 0.030 & 0.030 & 0.074 & 2.46 \\
+$E_a$ & 23.10 & 19.90 & 0.77 & 0.56 & 2.24 & 2.91 \\
+$\delta_{0.05}$ & $-1.266$ & $-1.079$ & 0.085 & 0.077 & 0.113 & 1.34 \\
+$\delta_{0.20}$ & $-0.699$ & $-0.523$ & 0.060 & 0.041 & 0.153 & 2.55 \\
+$\delta_{0.80}$ & 0.438 & 0.618 & 0.030 & 0.052 & 0.150 & 4.98 \\
+$\delta_{1.00}$ & 0.341 & 0.457 & 0.028 & 0.035 & 0.100 & 3.56 \\
+$z$ & 0.739 & 0.672 & 0.054 & 0.022 & 0.035 & 0.65 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\subsection{Coverage of nominal 95\% intervals}\label{sec:prelim-cov}
+To see which standard error to believe, data are simulated on the observed stage-1 storage design (33 cells, 11 conditions, the same RPT times), redrawing cell effects and noise in each replicate, refitting the per-SoC model, and forming nominal 95\% intervals: Fisher Wald, cell-bootstrap Wald and percentile (cells resampled within condition), and mixed-model Wald. Two scenarios, \CovReps{} replicates each:
+\begin{itemize}
+  \item \textbf{Model correct.} The truth is the fitted per-SoC mixed model.
+  \item \textbf{Model wrong.} The truth is the fitted \emph{saturated} mixed model, and the per-SoC model is fitted to it. Coverage is judged against the pseudo-true parameter, the best-fitting value of the wrong model under this design.
+\end{itemize}
+
+\begin{table}[H]
+\centering\small
+\caption{Coverage of nominal 95\% intervals for the per-SoC storage model on the stage-1 design, \CovReps{} replicates per scenario (Monte Carlo standard error about 0.01 near 0.95 and 0.02 near 0.5). Columns 2--5: model correct. Columns 6--9: model wrong, target = pseudo-true parameter. Generated from \texttt{results/c2/}.}\label{tab:cov}
+\input{generated/tab_cov}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{fig_coverage.png}
+\caption{Coverage by parameter when the model is correct. Dashed line: nominal 0.95.}\label{fig:cov}
+\end{figure}
+
+\textbf{Model correct.}
+\begin{itemize}
+  \item \textbf{Fisher intervals fail for the rate parameters and over-cover the time exponent.} Coverage is \CovFisherRateMin--\CovFisherFiveMax{} for five of the six rate parameters, \CovFisherSixth{} for the sixth, and \CovFisherZ{} for $z$ (mean \CovFisherMean). A pooled residual variance treats repeated RPTs on one cell as independent, so it understates uncertainty in the cell-level rate and overstates it in the within-cell time shape. This is the pattern that the per-cell information of \cref{sec:cellinfo} predicts, parameter by parameter (\cref{sec:d4}).
+  \item \textbf{The cell bootstrap under-covers uniformly,} at \CovBootMin--\CovBootMax. With three cells per condition each condition offers ten distinct resamples and the bootstrap standard deviation is biased low by about $\sqrt{(n-1)/n}\approx0.82$. This is the same kind of cell-level bootstrap as in \cite{stroebl2026}, at a comparable number of cells per condition, so the published bootstrap standard deviations are probably too narrow.
+  \item \textbf{The mixed model comes closest,} at \CovMixedMin--\CovMixedMax.
+\end{itemize}
+
+\textbf{Model wrong.} Fisher coverage rises to \CovFisherMisMin--\CovFisherMisMax, the bootstrap stays at \CovBootMisMin--\CovBootMisMax, and the mixed model becomes erratic (\CovMixedMisMin--\CovMixedMisMax). These numbers describe the simulation and should not be read as ``Fisher is fine when the model is wrong'': the target is the pseudo-true parameter, which moves with the design, and a too-wide interval around it covers by accident. \ph{Report coverage of predictions beside coverage of the pseudo-true parameter for this scenario.}
+
+\subsection{The bootstrap-to-Fisher ratio is not a misspecification diagnostic}\label{sec:bsfim}
+Stroebl et al.\ observed systematic gaps between bootstrap and Fisher variances and proposed, tentatively, that such a gap signals an invalid model or a non-converged estimate \cite{stroebl2026}. \Cref{fig:bsfim} shows the ratio of the bootstrap to the Fisher standard error across replicates. When the model is \emph{correct}, its median ranges from \BsFimMedMin{} to \BsFimMedMax{} across parameters, with a 5--95\% band from \BsFimLow{} to \BsFimHigh; when the model is wrong the medians are \BsFimMisMedMin--\BsFimMisMedMax, closer to one. Cell clustering alone produces the gap, and the gap is larger under the correct model than under the wrong one, so the ratio cannot be used as proposed.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{fig_c2_bsfim_ratio.png}
+\caption{Bootstrap standard error divided by Fisher standard error for each parameter of the per-SoC storage model, \CovReps{} replicates per scenario, on the stage-1 design.}\label{fig:bsfim}
+\end{figure}
+
+\subsection{What has not been run}
+The simulation covers one model, one design and three interval methods. The cluster-robust sandwich, the wild cluster bootstrap-$t$ and the profile-likelihood interval with row and cell counts are implemented (\cref{sec:uq}) but not yet in a coverage run, and the grid over cells per condition, noise form (normal, heteroskedastic, heavy-tailed) and sub-study has not been run. \ph{Run \texttt{coverage\_grid.jl} for both sub-studies and \texttt{summarize\_coverage.jl}; decide the reference method for \cref{sec:gain} from the result.} In particular the proposal's expectation that profile likelihood would hold where the bootstrap fails is withdrawn until then: with the row count as sample size, the profile interval makes the same independence assumption as Fisher.

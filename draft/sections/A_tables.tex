@@ -1,0 +1,33 @@
+% =====================================================================
+\section{Additional Tables}\label{sec:app-tables}
+
+\begin{table}[H]
+\centering\small
+\caption{Storage aging: published standard deviations against three of the six methods, Cases 1--3. $\theta_1=1/p_1$, with its standard deviation from that of $p_1$ by the delta method. Generated from \texttt{results/repro/}.}\label{tab:pubsd}
+\input{generated/tab_pub_sd}
+\end{table}
+
+\begin{table}[H]
+\centering\footnotesize
+\caption{Cycle aging: standard deviation of every parameter by method, written Case 1 / Case 2 / Case 3. Generated from \texttt{results/repro/sd\_by\_method\_cycle.csv}.}\label{tab:cycsdall}
+\input{generated/tab_cyc_sd_all_a}\\[0.8em]
+\input{generated/tab_cyc_sd_all_b}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\caption{Identifiability on stage 1 for the published model forms: estimate, Fisher relative standard deviation, share of the parameter's variance along the smallest-eigenvalue direction in $|\theta|$-scaled and in correlation coordinates, and variance inflation factor. Generated from \texttt{results/c1/d1\_parameters.csv}.}\label{tab:d1}
+\input{generated/tab_d1}
+\end{table}
+
+\begin{table}[H]
+\centering\footnotesize
+\caption{Design allocations from \eqref{eq:sdp}. For cycling the five largest support points are shown. Generated from \texttt{results/c3/}.}\label{tab:alloc}
+\input{generated/tab_alloc}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\caption{Coverage simulation, model correct: empirical standard deviation of the least-squares estimate across replicates and the average estimated standard errors. Generated from \texttt{results/c2/}.}\label{tab:covse}
+\input{generated/tab_cov_se}
+\end{table}

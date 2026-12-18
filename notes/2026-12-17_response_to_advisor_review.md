@@ -1,18 +1,22 @@
 # Response to the advisor review in `MIHAI/` (2026-12-17)
 
 Point-by-point status against `MIHAI/NATHAN-WORK-AND-SOUNDNESS.md` §5 and the five steps at the end of
-`MIHAI/oed_formulation.tex`. Numbers marked (Python) come from the cross-check scripts in `src/checks/`, run
-on `data/processed/capacity_rpt.parquet`; the Julia scripts named beside them compute the same quantities and
-should be run to confirm.
+`MIHAI/oed_formulation.tex`. Updated 2026-12-18: every number is now from the Julia runs of 2026-12-17
+(`results/` and `results/logs/step1..4`), unless marked (Python), which means a cross-check script in
+`src/checks/`. An earlier version of this file quoted Python numbers at tau = 0.05; they are superseded.
 
 ## Summary
 
 1. The reproduction gap on the storage (calendar) arm was a data-convention error on my side, not a cell-count
    problem and not a parameter-labelling problem. It is fixed.
-2. Whether the storage arm's optimal design "worked" depends on the uncertainty method. It works under Fisher,
-   residual resampling and the cluster-robust sandwich; it shows no gain under within-condition cell
-   resampling, and none is predicted once the cell random effect is carried into the information matrix.
-3. The cycling table is still not reproduced.
+2. Whether the storage arm's optimal design "worked" depends on the uncertainty method. The ratio of the
+   theta0 error bars (pi-OED arm over grid arm; published 0.72) is 0.79 under Fisher, 0.73 under residual
+   resampling, 0.53 and 0.52 under the cluster-robust sandwich and the wild cluster bootstrap, 0.42 under
+   pooled cell resampling, and 1.14 (no gain) under within-condition cell resampling. With the cell random
+   effect carried into the information matrix the predicted ratio is 0.89.
+3. The cycling table is still not reproduced. On the exponent scale the pi-OED arm reduced the SD of both
+   targeted rate exponents under all six methods (Case 3 / Case 2 between 0.51 and 0.82); the published
+   blow-up is in the reciprocals.
 4. The design code is re-posed as the semidefinite program of `oed_formulation.tex` Eq. (main), with
    cluster-level per-cell information and a detectability sweep.
 
@@ -30,7 +34,7 @@ restriction the paper applies, that leaves 24 cells (8 conditions) in Case 1, 33
 which is what my fits use. The four pi-OED test points are four replicates of one condition (23 degC, 80%),
 12 cells with check-ups.
 
-**Point estimates, entry-test reference, free amplitude, no outlier removal (Python; Julia: `reproduce_tables.jl`).**
+**Point estimates, entry-test reference, free amplitude, no outlier removal (`reproduce_tables.jl`).**
 
 | Case | theta0 published | theta0 mine | theta1 published | theta1 mine | theta2 published | theta2 mine |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -45,25 +49,27 @@ as (1 - EOL_C) / t_end^z; the 2026 paper does not give its constants) and the ou
 The SoC exponent is reciprocal, as printed in Eq. (18): my 1/p1 = 0.832 against the published 0.840. The
 review's reading that theta1 is a direct exponent came from the cycle fit under the old reference.
 
-**The size of the gain depends on the uncertainty method (Python; Julia: `reproduce_tables.jl`).**
-SD of theta0, B = 600:
+**The size of the gain depends on the uncertainty method (`reproduce_tables.jl`, `results/repro/`).**
+SD of theta0, B = 1000:
 
 | Method | Case 1 | Case 2 | Case 3 | Case 3 / Case 2 |
 | --- | --- | --- | --- | --- |
 | Published "blockwise bootstrap" | 103.6 | 89.0 | 63.8 | 0.717 |
 | Fisher | 207.8 | 86.1 | 68.3 | 0.793 |
-| Residual bootstrap (rows iid) | 173.9 | 83.2 | 64.8 | 0.778 |
-| Row bootstrap | 161.7 | 109.9 | 67.2 | 0.612 |
-| Cluster-robust sandwich (cells) | 168.9 | 216.9 | 114.3 | 0.527 |
-| Cell bootstrap, pooled | 206.9 | 319.6 | 147.0 | 0.460 |
-| Cell bootstrap, within condition | 75.9 | 84.7 | 87.8 | 1.036 |
+| Residual bootstrap (rows iid) | 213.2 | 88.3 | 64.3 | 0.728 |
+| Cluster-robust sandwich (cells) | 170.7 | 218.5 | 115.1 | 0.527 |
+| Wild cluster bootstrap (cells) | 167.2 | 213.7 | 111.4 | 0.521 |
+| Cell bootstrap, pooled | 4333.4 | 325.1 | 136.4 | 0.419 |
+| Cell bootstrap, within condition | 74.2 | 85.1 | 97.4 | 1.144 |
 
 The published Case 2 and Case 3 values sit on the Fisher and residual-bootstrap rows, i.e. on methods that
 treat rows as independent. The earlier figure of 1.46 was the within-condition cell bootstrap under the wrong
-reference. Two readings, to discuss:
+reference. The pooled cell bootstrap is unstable in Case 1 (24 cells): some draws lose a temperature level.
+The Python cross-check (B = 600) gives the same ratios to within 0.11 (Fisher 0.793, residual 0.778, sandwich
+0.527, pooled 0.460, within-condition 1.036). Two readings, to discuss:
 
-- Methods that let condition-level misfit enter the variance (sandwich, pooled cells) give error bars about
-  twice the published ones and a larger gain.
+- Methods that let condition-level misfit enter the variance (sandwich, wild, pooled cells) give error bars
+  about twice the published ones and a larger gain.
 - The within-condition cell bootstrap, which holds the conditions fixed, gives no gain. It measures only
   cell-to-cell variability, and twelve more cells at one condition do not reduce the between-condition
   uncertainty that drives theta0.
@@ -71,33 +77,61 @@ reference. Two readings, to discuss:
 ## Step 2 of the formulation: carry the random effect into the design: done, and it matters
 
 `CalendarModel.cell_information` implements Eq. (Mcell); `fim_cluster` sums it over cells; `design_sdp.jl`
-uses it for every candidate. D4 is computed in `diagnostics_s1.jl`.
+uses it for every candidate. D4 is computed in `diagnostics_s1.jl`. sigma and tau come from the mixed fit of
+the saturated mean structure, as the formulation note asks.
 
-Storage arm, tau = 0.05 (moment estimate from the saturated mean structure; the Julia script uses the mixed
-fit), 12 new cells (Python):
+**D4 for the targeted parameters (`results/c1/d4_cluster_ratio.csv`).**
 
-| Design | SD(theta0), naive information | SD(theta0), cluster-level information |
+| Arm | sigma | tau (saturated mean) | D4 of the target | tau (own model) | D4 of the target |
+| --- | --- | --- | --- | --- | --- |
+| Storage, theta0 | 0.0023 | 0.035 | 0.89 | 0.036 | 0.90 |
+| Cycling, charge-rate exponent | 0.0033 | 0.089 | 0.061 | 0.212 | 0.013 |
+| Cycling, discharge-rate exponent | 0.0033 | 0.089 | 0.050 | 0.212 | 0.010 |
+
+The naive information overstates what is known about the storage target by about 12% and about the cycling
+targets by a factor of 16 to 20 (80 to 100 at the larger tau).
+
+**Storage arm, 12 new cells, target theta0 (`design_sdp.jl calendar`, `results/c3/calendar_sdp_sweep.csv`).**
+Criterion is the variance of theta0 under cluster-level information, pilot (S1) information included.
+
+| Design | Var(theta0) | SD(theta0) | Relative to optimum |
+| --- | --- | --- | --- |
+| Optimum: 89% at 10 degC / 80%, 11% at 45 degC / 80% | 6632 | 81.4 | 1.00 |
+| Optimum under naive information (94% at 17.5 degC / 80%, 6% at 45 degC / 80%) | 7473 | 86.4 | 1.13 |
+| Realized S2b pi-OED (12 cells at 23 degC / 80%) | 10809 | 104.0 | 1.63 |
+| Realized S2a grid (9 cells) | 13724 | 117.1 | 2.07 |
+
+- Predicted SD ratio of the pi-OED arm over the grid is 0.89 (published: 0.72). Part of it is 12 cells
+  against 9.
+- The design that is optimal under naive information costs 13% in the cluster-level criterion (22% for the
+  predictive target); the cluster-level optimum moves the cold point from 17.5 degC to 10 degC and puts more
+  weight at 45 degC, i.e. toward between-cell contrasts.
+- Rounding the optimum to whole cells (11 + 1) costs 0.14%.
+- Under naive information the realized designs are predicted at SD 94.1 (grid) and 63.9 (pi-OED), against
+  the published 89.0 and 63.8 (Python, `src/checks/sdp_check.py`). The published numbers are, to within a few
+  percent, what the row-independent Fisher matrix predicts.
+
+**Cycling arm, 36 new cells, target = both rate exponents (`design_sdp.jl cycle`).** Criterion is the sum of
+the two variances.
+
+| Design | Criterion | Relative to optimum |
 | --- | --- | --- |
-| S1 alone | 160 | 183 |
-| S1 + realized S2a grid | 94.1 | 120.2 |
-| S1 + realized S2b pi-OED | 63.9 | 121.6 |
-| S1 + optimum for that information | 56.4 (94% at 17.5 degC / 80%) | 87.6 (81% at 10 degC / 80%, 19% at 45 degC / 80%) |
+| Optimum (8 conditions) | 1.00e-4 | 1.00 |
+| Optimum under naive information | 1.18e-4 | 1.17 |
+| Realized S2b pi-OED (36 cells) | 4.04e-4 | 4.03 |
+| Realized S2a cLH (36 cells) | 6.13e-4 | 6.12 |
 
-- Under naive information the realized designs are predicted at 94.1 and 63.9, against the published 89.0 and
-  63.8. The published numbers are, to within a few percent, what the row-independent Fisher matrix predicts.
-- Under cluster-level information the predicted gain of the pi-OED arm over the grid disappears (121.6 vs
-  120.2), in line with the within-condition cell bootstrap above.
-- The design that is optimal under naive information costs 31% in the cluster-level criterion; the cluster-level
-  optimum moves cells to the temperature extremes, i.e. toward between-cell contrasts.
-- D4 for theta0 on S1 is 0.77 at tau = 0.05; it will be smaller at the larger tau of the non-saturated fit.
+The model predicts that the pi-OED arm beats the control on the exponent scale (SD ratio about 0.81), which
+is what the refits show (see the cycle section below).
 
-This is the mechanism proposed in the formulation note ("may by itself explain the calendar/cycle split"),
-with one difference in direction: it does not explain why the cycle arm failed so much as question whether the
-storage arm succeeded.
+This is the mechanism proposed in the formulation note ("may by itself explain the calendar/cycle split").
+What it gives so far: D4 separates the two arms by more than an order of magnitude, the predicted storage gain
+is smaller than published (0.89 against 0.72), and both realized designs are far from the cluster-level
+optimum.
 
 ## §5.2-5.3 Cycle parameterization: partly clarified, not reproduced
 
-Entry-test reference, total loss, free amplitude (Python; Julia: `reproduce_tables.jl`):
+Entry-test reference, total loss, free amplitude (`reproduce_tables.jl`):
 
 | Case | theta0 pub / mine | SoC: 1/theta1 pub / mine | Cch: 1/theta2 pub / e mine | Cdch: 1/theta3 pub / e mine | DoD: theta4 pub / e mine | theta5 pub / mine |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -115,6 +149,12 @@ Entry-test reference, total loss, free amplitude (Python; Julia: `reproduce_tabl
 - What is robust across every variant tried: the charge- and discharge-rate exponents are within 0.1 of zero
   when total loss is fitted. A reciprocal parameter 1/e is then unbounded, so the published SD blow-up for
   theta3 (2.7 -> 399.6) is at least partly a parameterization effect, as the review suspects.
+- SD of the fitted exponents, Case 2 -> Case 3 (`results/repro/sd_by_method_cycle.csv`): charge rate
+  0.0258 -> 0.0147 (within-condition cell bootstrap), 0.0456 -> 0.0325 (sandwich); discharge rate
+  0.0292 -> 0.0150 and 0.0446 -> 0.0249. The ratio is between 0.51 and 0.82 across the six methods, so on the
+  exponent scale the pi-OED arm reduced both target SDs. The SD of the reciprocal has no stable value: in a
+  400-draw within-condition bootstrap (Python) it is 866 -> 88 for the discharge rate and 28 -> 2 for the
+  charge rate, set by the few draws near zero.
 
 Next step is to ask the authors (draft below).
 
@@ -128,7 +168,15 @@ profile likelihood holds should be removed until the grid is run.
 
 `diagnostics_s1.jl` now reports, beside the |theta|-scaled spectrum, the correlation-coordinate spectrum
 (columns scaled by the Fisher SD) and the variance inflation factor C_jj M_jj per parameter. Both are invariant
-to rescaling and, to first order, to theta -> 1/theta. To be run.
+to rescaling and, to first order, to theta -> 1/theta.
+
+Run on 2026-12-17 (`results/c1/d1_parameters.csv`). The Dec 4 contrast (0.98% against 99.81% of the target's
+variance along the sloppiest direction) did not survive: under the entry-test convention the |theta|-scaled
+shares are 99.2% (storage theta0) against 99.99% and 5.4% (cycling charge and discharge rate), and the scale-free
+inflation factor is 21.8 for the storage target against 2.2 and 1.9 for the cycling targets. Sloppiness
+log10(lmax/lmin): 2.60 (storage) and 5.35 (cycling) in |theta| coordinates, 1.96 and 1.69 in correlation
+coordinates. D1 is therefore restated as the cluster-level relative SD of the target (Fisher relative SD
+divided by sqrt(D4)): 4.9% for storage against 318% and 68% for cycling. See `prereg/thresholds_2026-12-17.md`.
 
 ## §5.6-5.7 Prose numbers: fixed in `PROJECT_BRIEF.md`
 
@@ -136,16 +184,39 @@ to rescaling and, to first order, to theta -> 1/theta. To be run.
 sixth, 1.00 for the time exponent, mean 0.71). The misspecified-scenario coverage is no longer quoted in the brief. Proposal Table 7 (95 replicates)
 still needs replacing with the 500-replicate CSV.
 
-## §5.8 Pre-registration: file written, not yet committed as a tag
+## §5.8 Pre-registration: file committed (a593b24), not yet tagged
 
-`prereg/thresholds_2026-12-17.md`.
+`prereg/thresholds_2026-12-17.md`. The cut-offs were set after seeing this study, so on the Stroebl data they
+describe; the tag has to exist before Severson/MATR or Sandia is opened.
 
 ## §5.9 and question 7: C3 as one convex program
 
 `julia/scripts/design_sdp.jl` solves Eq. (main) with JuMP + SCS: cluster-level information, criterion
 tr(M^-1 W) for the paper's target and for a predictive target, detectability floor swept as a fraction of its
-maximum, Pukelsheim rounding. The softmax optimizer in `Designs.jl` is kept only as a cross-check. A Python
-(cvxpy) version of the storage arm solves and gives the designs in the table above. No integer program.
+maximum, Pukelsheim rounding. Both arms were run on 2026-12-17; every solve returned OPTIMAL. No integer program.
+
+Price of insurance, Psi(rho) / Psi(0), for the paper's target:
+
+| rho (share of the largest detectability level) | 0 to 0.3 | 0.5 | 0.7 | 0.9 |
+| --- | --- | --- | --- | --- |
+| Storage | 1.000 | 1.003 | 1.236 | 1.906 |
+| Cycling | 1.000 | 1.000 | 1.001 | 1.005 |
+
+For the predictive target the price is 1.036 at 0.7 and 1.195 at 0.9 (storage), 1.023 at 0.9 (cycling).
+
+Not done yet: the cross-check against the softmax optimizer at kappa = 0 (`design_optimizer.jl` has not been
+run); the program is solved at the pilot estimate only, without the average over prior draws or the worst case
+over the pilot confidence region; the certificate, Eq. (cert), has not been evaluated.
+
+## Still open from the review
+
+- Coverage grid with the sandwich, the wild cluster bootstrap-t and the cell-count profile interval
+  (`coverage_grid.jl`; code ready, not run).
+- Coverage of predictions, beside coverage of the pseudo-true parameter, for at least one misspecified scenario.
+- D1 and D2 as two factors of one product (Eq. (drift)), and D2 as a feasible set for the design rather than a
+  go/no-go test on the model.
+- One knee-type model form in the discrepancy family.
+- Proposal Table 7 (95 replicates) replaced by the 500-replicate CSV.
 
 ## Proposal edits that follow
 

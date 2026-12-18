@@ -1,0 +1,54 @@
+% =====================================================================
+\section{Designs with Insurance}\label{sec:designs}
+The program \eqref{eq:sdp} is solved for both sub-studies at the stage-1 estimate, with per-cell information and $(\hat\sigma,\hat\tau)$ from the saturated mixed fit. Every solve returned an optimal status. The designs that were actually run in stage~2 are scored with the same criterion.
+
+\subsection{Storage: 12 new cells, target $\theta_0$}\label{sec:design-cal}
+\begin{table}[H]
+\centering\small
+\caption{Storage aging: variance and standard deviation of $\theta_0$ after stage 2 under per-cell information, pilot included, for the optimum of \eqref{eq:sdp} and for the designs that were run. Generated from \texttt{results/c3/calendar\_sdp\_sweep.csv}.}\label{tab:designcal}
+\input{generated/tab_design_cal}
+\end{table}
+\begin{itemize}
+  \item \textbf{The predicted gain of the pi-OED arm over the grid is \PredRatioCal} in standard deviation (\SDCalPi{} against \SDCalGrid), not the published \GainPub, and part of it is budget: the pi-OED arm had 12 cells with check-ups and the grid arm 9.
+  \item \textbf{Both realized designs are far from the optimum.} The realized pi-OED arm has \RatioCalPi{} times the optimal variance and the grid \RatioCalGrid{} times. The optimum puts \CalOptSupport: a wide temperature contrast at the highest admissible SoC. The realized arm put every cell at one middle temperature.
+  \item \textbf{Designing with the naive information costs \RatioCalNaive.} The naive optimum is \CalNaiveSupport; counting information per cell moves the cold point from 17.5 to 10\,$^\circ$C and puts more weight at 45\,$^\circ$C. For the predictive target the naive design costs \PredRatioNaiveCal.
+  \item \textbf{Rounding is cheap.} Rounded to whole cells the optimum loses \RoundCal\%.
+  \item \textbf{For prediction, the pi-OED arm is no better than the grid.} The predictive optimum (\CalPredSupport) gives a root-mean-square relative error of predicted loss of \PredRmsCalOpt\% over the candidate grid; the realized grid gives \PredRmsCalGrid\% and the realized pi-OED arm \PredRmsCalPi\%.
+\end{itemize}
+
+\subsection{Cycling: 36 new cells, target $e_2$ and $e_3$}\label{sec:design-cyc}
+\begin{table}[H]
+\centering\small
+\caption{Cycle aging: sum of the variances of the two C-rate exponents after stage 2 under per-cell information, and the information retained about a charge-rate by temperature term $\gamma$ (Schur complement \eqref{eq:schur}). Generated from \texttt{results/c3/cycle\_sdp\_sweep.csv}.}\label{tab:designcyc}
+\input{generated/tab_design_cyc}
+\end{table}
+\begin{itemize}
+  \item \textbf{Both realized arms are \RatioCycPi{} to \RatioCycGrid{} times the optimum.} The model still predicts that the pi-OED arm beats the control on the exponents, by a factor \PredRatioCyc{} in standard deviation; the refits of \cref{sec:recip} give \CycRatioMin--\CycRatioMax. On the exponent scale, prediction and outcome agree in direction.
+  \item \textbf{The optimum contrasts the two rates at low depth of discharge.} Its \CycOptNSupport{} support points (\cref{tab:alloc}) pair 1C against 0.05C charge and 2C against 0.05C discharge at 45\,$^\circ$C, 80\% SoC and DoD 20\%, with further points at 23 and 35\,$^\circ$C and at lower SoC; all but one small point are at DoD 20\%. The naive optimum, like the realized arm, sits at high depth of discharge, and costs \RatioCycNaive{} (\PredRatioNaiveCyc{} for the predictive target).
+  \item \textbf{The realized pi-OED arm retained the least information about the interaction term:} \DetOptOverPi{} times less than the optimum and \DetGridOverPi{} times less than the control arm. A design optimized for the maintained model alone gives up the ability to see that the model is wrong, at the corner where \cref{sec:prelim-cycle} found the knee.
+  \item For the predictive target the optimum gives \PredRmsCycOpt\% root-mean-square relative error; the realized pi-OED arm \PredRmsCycPi\% and the control \PredRmsCycGrid\%.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{fig_designs.png}
+\caption{Criterion relative to the optimum of \eqref{eq:sdp}, for the optimum under naive information and for the two designs run in stage 2, scored with per-cell information.}\label{fig:designs}
+\end{figure}
+
+\subsection{The price of insurance}\label{sec:price}
+\begin{table}[H]
+\centering\small
+\caption{Price of insurance $\Psi(w^\star_\rho)/\Psi(w^\star_0)$ when the design must keep a share $\rho$ of the largest achievable information about the model-error term. Generated from \texttt{results/c3/}.}\label{tab:price}
+\input{generated/tab_price}
+\end{table}
+Requiring detectability is nearly free until the floor is tight. For storage and the paper's target the price is \PriceCalHalf{} at $\rho=0.5$, \PriceCalSeven{} at 0.7, where the design spreads to \CalSevenNSupport{} conditions, and \PriceCalNine{} at 0.9; for the predictive target it is \PricePredCalNine{} at 0.9. For cycling it never exceeds \PriceCycNine{} for the paper's target and \PricePredCycNine{} for the predictive one. \Cref{fig:frontier} shows the frontier as the solver wrote it.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\textwidth]{calendar_sdp_frontier.png}\hfill
+\includegraphics[width=0.49\textwidth]{cycle_sdp_frontier.png}
+\caption{Price of insurance against the information retained about the model-error term, for the paper's target (``pi'') and the predictive target. Left: storage. Right: cycling.}\label{fig:frontier}
+\end{figure}
+
+\subsection{What has not been done}
+The program is solved at the pilot estimate only; the softmax-weight optimizer of \texttt{design\_optimizer.jl} has not been run as a cross-check; one discrepancy term per sub-study is used; the RPT schedule is fixed at the pilot's. \ph{Average over pilot bootstrap draws; add a knee-type model form to the discrepancy family; consider the RPT schedule as a design variable, since \eqref{eq:saturation} implies that the value of extra RPTs saturates.}

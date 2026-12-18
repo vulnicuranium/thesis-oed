@@ -43,7 +43,8 @@ case over a finite set (maximin) keeps it one.
 
 ## 3. What is solved, in order
 
-1. `kappa = 0`: the optimal design for the chosen target. Cross-check against the softmax optimizer.
+1. `kappa = 0`: the optimal design for the chosen target. (The cross-check against the softmax optimizer has
+   not been run yet.)
 2. The largest achievable `kappa`, by maximizing it subject to the same constraints.
 3. A sweep `kappa = rho * kappa_max`, `rho` from 0 to 0.9. The price of insurance is `Psi(rho) / Psi(0)`.
 4. Rounding to `N` whole cells (Pukelsheim), scored with the same criterion.
@@ -52,17 +53,47 @@ case over a finite set (maximin) keeps it one.
 Numerical note: parameters differ in scale by orders of magnitude, so every matrix is rescaled to unit diagonal
 before it reaches the solver, and the objective is normalized by its value at the uniform design.
 
-## 4. First check (Python / cvxpy, storage arm, target theta0, tau = 0.05)
+## 4. Results (Julia, 2026-12-17; `results/c3/`, logs in `results/logs/step3..4`)
 
-| Design for 12 new cells | SD(theta0) |
+sigma and tau from the mixed fit of the saturated mean structure: storage 0.0023 and 0.035, cycling 0.0033 and
+0.089. Every solve returned OPTIMAL. The Dec 17 version of this section quoted a Python check at tau = 0.05; it
+is superseded.
+
+**Storage, 12 new cells, target theta0.** Criterion: variance of theta0, pilot information included.
+
+| Design | SD(theta0) | Variance relative to optimum |
+| --- | --- | --- |
+| Optimum under cluster-level information: 89% at 10 degC / 80%, 11% at 45 degC / 80% | 81.4 | 1.00 |
+| Optimum under naive information (94% at 17.5 degC / 80%, 6% at 45 degC / 80%), scored with cluster-level information | 86.4 | 1.13 |
+| Realized stage-2 pi-OED (12 cells at 23 degC / 80%) | 104.0 | 1.63 |
+| Realized stage-2 grid (9 cells) | 117.1 | 2.07 |
+
+Rounded to whole cells (11 + 1) the optimum costs 0.14%. Predicted SD ratio pi-OED / grid: 0.89.
+
+**Cycling, 36 new cells, target = charge- and discharge-rate exponents.** Criterion: sum of the two variances.
+
+| Design | Variance relative to optimum |
 | --- | --- |
-| Optimum under cluster-level information: 81% at 10 degC / 80%, 19% at 45 degC / 80% | 87.6 |
-| Optimum under naive information (94% at 17.5 degC / 80%), scored with cluster-level information | 100 |
-| Realized stage-2 grid | 120.2 |
-| Realized stage-2 pi-OED (all cells at 23 degC / 80%) | 121.6 |
+| Optimum under cluster-level information (8 conditions) | 1.00 |
+| Optimum under naive information, scored with cluster-level information | 1.17 |
+| Realized stage-2 pi-OED | 4.03 |
+| Realized stage-2 cLH | 6.12 |
 
-The detectability floor is not binding until `rho` is near 0.9 on this arm, where it costs a factor 1.6 in
-variance and spreads the design over five conditions.
+**Price of insurance, `Psi(rho) / Psi(0)`.**
+
+| Target | Arm | rho <= 0.3 | 0.5 | 0.7 | 0.9 |
+| --- | --- | --- | --- | --- | --- |
+| Paper's target | Storage | 1.000 | 1.003 | 1.236 | 1.906 |
+| Paper's target | Cycling | 1.000 | 1.000 | 1.001 | 1.005 |
+| Predictive | Storage | 1.000 | 1.000 | 1.036 | 1.195 |
+| Predictive | Cycling | 1.000 | 1.000 | 1.000 | 1.023 |
+
+The detectability floor is nearly free until it is tight. For storage at rho = 0.9 it costs a factor 1.9 in
+variance and spreads the design over four conditions; for cycling it never costs more than 0.5% for the paper's
+target.
+
+Not done yet: averaging over prior draws or a worst case over the pilot confidence region (the program is
+solved at the pilot estimate); the certificate of `MIHAI/oed_formulation.tex` Eq. (cert).
 
 ## 5. Open choices
 

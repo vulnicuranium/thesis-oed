@@ -58,7 +58,8 @@ storage and fail for cycling?**
 
 Three pieces:
 
-1. **Warning signs.** Three checks computed from Round 1 only:
+1. **Warning signs.** Checks computed from Round 1 only (a fourth, added after the advisor's review, compares
+   the information counted per measurement with the information counted per cell):
    - Is the target parameter actually identifiable? (eigenvalues of the Fisher information)
    - Does the model fit, and are the proposed new test conditions far from anything tested so far?
    - Is the noise roughly normal with constant variance, as the theory assumes?
@@ -96,33 +97,42 @@ early part of each as "Round 1".
 
 ## 4. Where it stands today
 
-Updated 2026-12-17 after the advisor's written review (`MIHAI/`) and a re-analysis; details in
+Updated 2026-12-18 after the advisor's written review (`MIHAI/`) and the Julia re-runs of 2026-12-17; details in
 `notes/2026-12-17_response_to_advisor_review.md`.
 
-- **Warning signs:** on Round 1 data alone, the cycling target parameter is essentially not identifiable and
-  the cycling noise is far from normal; neither problem shows up for storage. The third check (model fit) is
-  bad in both cases, so it does not separate them. These numbers are being re-run under the paper's data
-  convention and with a scale-free version of the identifiability measure.
+- **Warning signs:** re-run under the paper's data convention, four checks on Round 1 data separate the two
+  studies. Error bar of the target once cells are counted properly: 5% (storage) against 318% and 68%
+  (cycling). Fit: adjusted R-squared 0.98 against 0.91 (a lack-of-fit test rejects both). Proposed points
+  relative to tested ones: leverage 1.2 against 2.0. Noise: excess kurtosis -0.6 against 19. Information per
+  measurement over information per cell: 0.89 against 0.05. The Dec 4 identifiability headline (1% against
+  99.8%) did not survive the corrected convention and is withdrawn. The cut-offs were chosen after seeing this
+  study (`prereg/thresholds_2026-12-17.md`).
 - **Error bars:** with 3 cells per condition and a correct model, the usual Fisher intervals contain the truth
   47% to 75% of the time for five of the six rate parameters (93% for the sixth) and over-cover the time
   exponent (100%); average 71%. The
   cell bootstrap: 80% to 87%. A random-effects model: 89% to 94%, but only if the model is correct.
 - **Reproducing the published storage table:** the earlier mismatch was mine. The paper measures capacity
   loss from the entry test; I had measured it from the first check-up five weeks later. With the paper's
-  convention two of three parameters match (0.83 vs 0.84, 0.60 vs 0.58) and the third is within 10-16%.
+  convention two of three parameters match (0.83 vs 0.84, 0.60 vs 0.58) and the third is 5-16% low.
 - **The 28% gain depends on how the error bar is computed.** Ratio of the optimal-design error bar to the grid
-  error bar for the target parameter (published: 0.72): Fisher 0.79; resampling residuals 0.78; cluster-robust
-  sandwich 0.53; resampling cells within each condition 1.04. So "optimal design worked for storage" holds
-  under most methods but not all, and the method the paper used is not specified.
+  error bar for the target parameter (published: 0.72): Fisher 0.79; resampling residuals 0.73; cluster-robust
+  sandwich 0.53; wild cluster bootstrap 0.52; resampling cells, pooled 0.42; resampling cells within each
+  condition 1.14. So "optimal design worked for storage" holds under most methods but not all, and the method
+  the paper used is not specified.
 - **Cycling table:** not reproduced. Throughput exponent and charge-level exponent match; the temperature
   parameter and depth-of-discharge exponent do not. The published charge-rate values look like reciprocals
-  of exponents. Needs the authors' constants and outlier list.
+  of exponents. Needs the authors' constants and outlier list. On the exponent scale the optimal-design arm
+  made the error bars of both rate exponents 18-49% smaller; the published blow-up is in the reciprocals,
+  whose error bar has no stable value when the exponent is near zero.
 - **Safer designs:** rewritten as one convex program following the advisor's formulation
-  (`julia/scripts/design_sdp.jl`); a Python cross-check on the storage arm runs and gives sensible designs.
+  (`julia/scripts/design_sdp.jl`), run for both studies. Counting information per cell, the designs that were
+  run have 1.6 to 2.1 times (storage) and 4 to 6 times (cycling) the variance of the best design; insurance
+  against a wrong model is nearly free until it is demanded at 70% or more of its maximum.
 
 ## 5. Where help is needed
 
-Each item is a general question first, then my situation.
+Each item is a general question first, then my situation. These are the questions as asked on 2026-12-04; the
+advisor's answers are in `MIHAI/NATHAN-WORK-AND-SOUNDNESS.md` §6.
 
 1. **Which error bars to trust when the data are grouped and the groups are few.**
 
@@ -136,9 +146,9 @@ Each item is a general question first, then my situation.
 
    | Method | What it assumes | Actual coverage (should be 95%) |
    | --- | --- | --- |
-   | Standard least-squares formula (Fisher information) | all 165 numbers independent | about 50% |
-   | Bootstrap, resampling whole cells | nothing, but only 3 cells per condition to resample | about 82% |
-   | Random-effects model (one random effect per cell) | the regression formula is correct | about 92%, but unreliable (70-100%) when the formula is wrong |
+   | Standard least-squares formula (Fisher information) | all 165 numbers independent | 47-75% for five of six rate parameters, 93% and 100% for the other two |
+   | Bootstrap, resampling whole cells | nothing, but only 3 cells per condition to resample | 80-87% |
+   | Random-effects model (one random effect per cell) | the regression formula is correct | 89-94%, but unreliable (70-100%) when the formula is wrong |
 
    *The question.* With this few groups, and a regression formula that I know is somewhat wrong, is there
    a method you would recommend? In particular:
@@ -175,7 +185,8 @@ Each item is a general question first, then my situation.
 7. **(Optional) Optimization.**
    *Assigning N units to a few hundred candidate conditions: is continuous relaxation plus rounding
    acceptable, or should it be a mixed-integer program?*
-   Mine: I use gradient descent on allocation weights, then round.
+   Mine (Dec 4): I use gradient descent on allocation weights, then round. Since replaced by the convex
+   program above, with rounding.
 
 ## Glossary
 
